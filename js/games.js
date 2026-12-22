@@ -1,4 +1,4 @@
-// The ten games. Each one: { id, name, tag, how, color, icon, par(level), create(seed, level), mount(el, puzzle, api) -> cleanup }
+// The twelve games. Each one: { id, name, tag, how, color, icon, par(level), create(seed, level), mount(el, puzzle, api) -> cleanup }
 // api: progress(0..1), win(), fail(message), score(n), sfx(name), solo
 (() => {
 const BR = globalThis.BR;
@@ -313,7 +313,113 @@ const math = {
   },
 };
 
-BR.games = [marble, cars, water, rope, words, guess, cage, strike, memory, math];
+/* Mahjong tile faces, drawn on 40 x 52 */
+const dotAt = { 1: [[20, 27]], 2: [[20, 16], [20, 38]], 3: [[10, 14], [20, 27], [30, 40]], 4: [[12, 17], [28, 17], [12, 38], [28, 38]], 5: [[11, 15], [29, 15], [20, 27], [11, 40], [29, 40]], 6: [[12, 14], [28, 14], [12, 27], [28, 27], [12, 40], [28, 40]], 8: [[12, 11], [28, 11], [12, 22], [28, 22], [12, 33], [28, 33], [12, 44], [28, 44]], 9: [[9, 13], [20, 13], [31, 13], [9, 27], [20, 27], [31, 27], [9, 41], [20, 41], [31, 41]] };
+const tcol = ['#1f4fd8', '#17885a', '#e0242b'];
+const tileFace = (() => {
+  const dots = n => dotAt[n].map(([x, y], i) => { const r = n === 1 ? 14 : n < 4 ? 7.5 : n < 6 ? 6.5 : n < 8 ? 5.8 : 4.8, c = n === 1 ? tcol[2] : tcol[n === 9 ? (i / 3 | 0) : n === 8 ? 0 : n === 6 ? (i < 2 ? 1 : 2) : i % 3]; return `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/><circle cx="${x}" cy="${y}" r="${r * .55}" fill="none" stroke="#fff" stroke-width="${r * .2}"/><circle cx="${x}" cy="${y}" r="${r * .2}" fill="#fff"/>`; }).join('');
+  const sticks = n => dotAt[n].map(([x, y], i) => { const l = n < 4 ? 8.5 : n < 6 ? 8 : 5.6, c = i === 2 && n % 2 ? tcol[2] : tcol[1]; return `<path d="M${x} ${y - l}V${y + l}" stroke="${c}" stroke-width="6" stroke-linecap="round"/><path d="M${x - 3} ${y}h6" stroke="#fff" stroke-width="1.6"/>`; }).join('');
+  const word = (c, col, small) => `<text x="20" y="${small ? 40 : 37}" text-anchor="middle" font-size="29" font-weight="700" font-family="'Noto Sans CJK SC','Noto Sans SC','Microsoft YaHei','PingFang SC',sans-serif" fill="${col}">${c}</text>` + (small ? `<text x="7" y="12" text-anchor="middle" font-size="11" font-weight="700" fill="${col}">${small}</text>` : '');
+  return [...[1, 2, 3, 4, 5, 6, 8, 9].map(dots), ...[2, 3, 4, 5, 6].map(sticks), word('中', tcol[2]), word('發', tcol[1]), `<rect x="8" y="9" width="24" height="35" rx="3" fill="none" stroke="${tcol[0]}" stroke-width="4"/><rect x="14" y="15" width="12" height="23" rx="1" fill="none" stroke="${tcol[0]}" stroke-width="1.8"/>`, word('東', '#16181c', 'E'), word('南', '#16181c', 'S'), word('西', '#16181c', 'W'), word('北', '#16181c', 'N')];
+})();
+const faceName = ['1 dot', ...[2, 3, 4, 5, 6, 8, 9].map(n => n + ' dots'), ...[2, 3, 4, 5, 6].map(n => n + ' bamboo'), 'Red dragon', 'Green dragon', 'White dragon', 'East wind', 'South wind', 'West wind', 'North wind'];
+
+const tiles = {
+  id: 'tiles', name: 'Mahjong Tiles', tag: 'Match the free pairs', color: '#17885a', par: l => 20 + l * 2,
+  how: 'Tap two matching tiles to clear them. A tile is free when nothing is on top of it and its left or right side is open. Clear them all.',
+  icon: ic(`<rect x="7" y="13" width="28" height="38" rx="5" fill="#0c5a3a"/><rect x="7" y="9" width="28" height="38" rx="5" fill="#fff"/><rect x="30" y="20" width="28" height="38" rx="5" fill="#0c5a3a"/><rect x="30" y="16" width="28" height="38" rx="5" fill="#fff"/><g transform="translate(9 11) scale(.6)">${tileFace[4]}</g><g transform="translate(32 19) scale(.6)">${tileFace[13]}</g>`),
+  create: BR.tiles.create,
+  mount(el, p, api) {
+    const T = BR.tiles, n = p.pos.length, on = p.pos.map(() => true), past = []; let face = p.face.slice(), sel = -1, hold = 0, dead = false;
+    const cw = Math.max(...p.pos.map(q => q.x)) + 2, ch = Math.max(...p.pos.map(q => q.y)) + 2, board = h('div', 'mjboard'), info = h('p', 'info'), bar = h('div', 'bar');
+    board.style.setProperty('--w', cw); board.style.setProperty('--h', ch);
+    const el1 = p.pos.map((q, i) => { const b = btn('', 'mj', () => tap(i)); b.style.cssText = `left:calc(${q.x} * var(--u));top:calc(${q.y} * var(--v) - ${q.z * 4}px);z-index:${q.z * 100 + q.y * 2 + q.x}`; board.append(b); return b; });
+    const draw = () => el1.forEach((b, i) => { b.innerHTML = `<svg viewBox="0 0 40 52" aria-hidden="true">${tileFace[face[i]]}</svg>`; b.setAttribute('aria-label', faceName[face[i]]); });
+    const paint = () => {
+      el1.forEach((b, i) => { const f = T.free(p.links, on, i); b.classList.toggle('gone', !on[i]); b.classList.toggle('stuck', on[i] && !f); b.classList.toggle('sel', i === sel); b.disabled = !on[i]; });
+      const left = on.filter(Boolean).length; undo.disabled = !past.length || !!hold; mix.disabled = !!hold; board.classList.toggle('wait', !!hold);
+      if (!hold) info.textContent = left && !T.pairs(p.links, on, face).length ? 'No pairs left. Undo or shuffle.' : `${left} tiles left`;
+      api.progress(1 - left / n);
+    };
+    const tap = i => {
+      if (hold || dead || !on[i]) return;
+      if (!T.free(p.links, on, i)) { api.sfx('bad'); el1[i].animate?.([{ transform: 'translateX(-3px)' }, { transform: 'translateX(3px)' }, { transform: 'none' }], 160); return; }
+      if (sel === i) sel = -1; else if (sel < 0 || face[sel] !== face[i]) { sel = i; api.sfx('tick'); }
+      else { on[i] = on[sel] = false; past.push([i, sel]); sel = -1; api.sfx('good'); if (!on.some(Boolean)) { paint(); return api.win(); } }
+      paint();
+    };
+    const undo = btn('Undo', 'b', () => { const q = past.pop(); if (!q) return; q.forEach(i => on[i] = true); sel = -1; api.sfx('tick'); paint(); });
+    const mix = btn('Shuffle (5 s)', 'b', () => {
+      const c = {}; on.forEach((o, i) => { if (o) c[face[i]] = (c[face[i]] || 0) + 1; }); const list = Object.entries(c).flatMap(([f, k]) => Array(k / 2).fill(+f));
+      const d = T.deal(BR.rng(Math.random() * 2 ** 32), p.links, on, list);
+      if (!d) { info.textContent = 'These can’t be cleared in any order. Tap Undo first.'; return api.sfx('bad'); }
+      face = face.map((f, i) => on[i] ? d.face[i] : f); sel = -1; api.sfx('place'); let s = 5; const step = () => { if (dead) return; if (!s) { hold = 0; return paint(); } info.textContent = `Shuffling… ${s--}`; hold = setTimeout(step, 1000); }; step(); draw(); paint();
+    });
+    bar.append(undo, mix); el.append(info, board, bar); draw(); paint();
+    return () => { dead = true; clearTimeout(hold); };
+  },
+};
+
+/* Cakes and pies, drawn on 64 x 64. Each has its own outline as well as its own colour. */
+const bakes = [
+  ['Strawberry cake', '<path d="M6 30 46 14c8 2 12 8 12 14v6H6z" fill="#ffc2d6"/><path d="M6 32h52v20a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4z" fill="#ffe3a6"/><path d="M6 32h52v6c-4 6-8 0-12 4s-8-3-13 0-8-2-13 1-10 0-14-4z" fill="#f0568c"/><path d="M6 46h52v4H6z" fill="#e0242b"/><path d="M34 10c7-5 15-1 14 6-1 6-7 9-11 9-5-3-8-10-3-15z" fill="#e0242b"/><path d="M34 9c4 3 9 3 13 1l-5-5z" fill="#17885a"/>'],
+  ['Cherry pie', '<circle cx="32" cy="33" r="28" fill="#c97a24"/><circle cx="32" cy="32" r="26" fill="#f0a63c" stroke="#ffd487" stroke-width="3" stroke-dasharray="6 5"/><circle cx="32" cy="32" r="20" fill="#c3121f"/><g stroke="#ffcf73" stroke-width="5" stroke-linecap="round"><path d="M22 16v32M32 13v38M42 16v32M16 22h32M13 32h38M16 42h32"/></g>'],
+  ['Blueberry pie', '<path d="M5 16C20 5 44 5 59 16l-5 8H10z" fill="#e9a043"/><path d="M5 16C20 5 44 5 59 16" fill="none" stroke="#ffd487" stroke-width="5" stroke-linecap="round" stroke-dasharray="7 6"/><path d="M9 21h46L34 59q-2 3-4 0z" fill="#3c46c4"/><g fill="#7f8bff"><circle cx="21" cy="28" r="5"/><circle cx="34" cy="27" r="5"/><circle cx="45" cy="28" r="4"/><circle cx="29" cy="39" r="5"/><circle cx="39" cy="38" r="4"/><circle cx="33" cy="49" r="4"/></g>'],
+  ['Chocolate cake', '<rect x="7" y="24" width="50" height="32" rx="6" fill="#5b2d16"/><path d="M7 38h50v5H7z" fill="#f6dcc0"/><path d="M7 30c0-9 6-11 25-11s25 2 25 11v3c-3 6-7 4-9 0-3 7-8 6-10 0-2 5-8 6-10 0-3 6-8 5-10 0-3 4-8 4-11-1z" fill="#8a4a24"/><circle cx="32" cy="14" r="8" fill="#e0242b"/><circle cx="29.500" cy="11.500" r="2.200" fill="#fff"/><path d="M33 8c1-4 4-6 8-6" stroke="#17885a" stroke-width="3" fill="none" stroke-linecap="round"/>'],
+  ['Key lime pie', '<path d="M4 34h56l-7 19a5 5 0 0 1-5 3H16a5 5 0 0 1-5-3z" fill="#d98f35"/><path d="M16 38l4 15M28 38l1 15M40 38l-1 15M50 38l-4 15" stroke="#a9651a" stroke-width="3"/><path d="M4 35c0-22 56-22 56 0z" fill="#7ed348"/><path d="M14 22c0-7 8-8 9-3 1-8 12-10 14-2 2-6 13-4 12 4 4 5-3 8-8 6-4 4-9 3-12 0-5 3-17 2-15-5z" fill="#fff"/><path d="M26 15a9 9 0 0 1 14-8z" fill="#17885a" stroke="#d9f5a8" stroke-width="2"/>'],
+  ['Cupcake', '<path d="M12 36h40l-6 21a4 4 0 0 1-4 3H22a4 4 0 0 1-4-3z" fill="#0f8f96"/><path d="M21 38l4 20M32 38v20M43 38l-4 20" stroke="#8be0e4" stroke-width="3"/><path d="M8 34c0-7 5-9 8-9 0-7 6-9 9-9 0-6 5-11 9-13 0 5 6 6 6 13 6 0 9 4 8 9 5 0 8 4 8 9 0 6-48 6-48 0z" fill="#ffd21f"/><path d="M17 27c9 4 21 4 31-2M25 17c5 2 10 2 15-1" stroke="#fff6c4" stroke-width="3" fill="none" stroke-linecap="round"/><g stroke-width="3" stroke-linecap="round"><path d="M22 33l4-1" stroke="#e0242b"/><path d="M36 31l4 2" stroke="#1f4fd8"/><path d="M31 23l3-2" stroke="#e23a92"/></g>'],
+  ['Birthday cake', '<rect x="5" y="54" width="54" height="6" rx="3" fill="#e8e3f3"/><rect x="9" y="37" width="46" height="18" rx="3" fill="#7b3fa6"/><rect x="17" y="22" width="30" height="17" rx="3" fill="#b27be0"/><path d="M9 42c4 6 8 6 11 0 4 6 8 6 12 0 4 6 8 6 12 0 3 6 7 6 11 0v-5H9zM17 27c3 5 6 5 10 0 3 5 7 5 10 0 3 5 7 5 10 0v-5H17z" fill="#fff"/><path d="M32 22V12" stroke="#56b9ea" stroke-width="5"/><path d="M32 1c5 5 4 10 0 10s-5-5 0-10z" fill="#f58220"/>'],
+];
+const partyArt = '<circle cx="32" cy="32" r="31" fill="#16181c"/><g stroke="#ffd21f" stroke-width="3.500" stroke-linecap="round"><path d="M32 3v6M52 12l-4 4M61 32h-6M12 12l4 4M3 32h6"/></g><rect x="13" y="42" width="38" height="13" rx="3" fill="#e23a92"/><rect x="18" y="30" width="28" height="13" rx="3" fill="#ffd21f"/><rect x="24" y="19" width="16" height="12" rx="3" fill="#56b9ea"/><path d="M13 46c5 5 9 5 13 0 4 5 8 5 12 0 4 5 9 5 13 0v-4H13z" fill="#fff"/><path d="m32 7 2.500 5 5.500.7-4 3.800 1 5.500-5-2.700-5 2.700 1-5.500-4-3.800 5.500-.7z" fill="#fff"/>';
+const badge = { row: '<path d="M4 32h56M4 32l9-7M4 32l9 7M60 32l-9-7M60 32l-9 7"/>', col: '<path d="M32 4v56M32 4l-7 9M32 4l7 9M32 60l-7-9M32 60l7-9"/>', burst: '<circle cx="32" cy="32" r="28" stroke-dasharray="9 8"/>' };
+const bakeArt = c => `<svg viewBox="0 0 64 64" aria-hidden="true">${c.k < 0 ? partyArt : bakes[c.k][1]}${badge[c.s] ? `<g fill="none" stroke="#16181c" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">${badge[c.s]}</g><g fill="none" stroke="#fff" stroke-width="4.500" stroke-linecap="round" stroke-linejoin="round">${badge[c.s]}</g>` : ''}</svg>`;
+
+const bake = {
+  id: 'bake', name: 'Cakes & Pies', tag: 'Swap and match three', color: '#e23a92', timed: 60, par: () => 60,
+  how: 'Swipe a treat to swap it with its neighbor. Line up three or more to score. Four or five in a line bakes a special one that clears more.',
+  icon: ic(`<g transform="translate(-1 -1) scale(.52)">${bakes[1][1]}</g><g transform="translate(32 -1) scale(.52)">${bakes[3][1]}</g><g transform="translate(-1 32) scale(.52)">${bakes[5][1]}</g><g transform="translate(32 32) scale(.52)">${bakes[2][1]}</g>`),
+  create: BR.bake.create,
+  mount(el, p, api) {
+    const B = BR.bake, { W, H } = B, st = B.start(p), els = new Map(); let pts = 0, busy = false, dead = false, sel = -1, from = null, idle;
+    const goal = h('p', 'info'), board = h('div', 'bkboard'), msg = h('p', 'wmsg ok'), wait = ms => new Promise(r => setTimeout(r, ms));
+    const over = () => dead || el.classList.contains('done'); // no points after the clock runs out
+    const place = (e, x, y) => { e.style.transform = `translate(${x * 100}%,${y * 100}%)`; };
+    const make = c => { const e = h('div', 'bk' + (c.s ? ' sp' : '')); e.innerHTML = bakeArt(c); els.set(c.id, e); board.append(e); return e; };
+    const sync = () => st.g.forEach((c, i) => { if (c) place(els.get(c.id) || make(c), i % W, i / W | 0); });
+    const say = () => { goal.textContent = `${pts} points` + (api.solo ? `  ·  Goal: ${p.target}` : ''); };
+    const mark = i => { if (sel >= 0) els.get(st.g[sel]?.id)?.classList.remove('sel'); sel = i; if (i >= 0) els.get(st.g[i].id).classList.add('sel'); };
+    const nudge = () => { clearTimeout(idle); board.querySelectorAll('.hint').forEach(e => e.classList.remove('hint')); idle = setTimeout(() => { if (dead || busy) return; const m = B.moves(st); if (m.length) m[0].forEach(i => els.get(st.g[i].id).classList.add('hint')); }, 5000); };
+    const go = async (a, b) => {
+      if (busy || dead || !B.near(a, b)) return; busy = true; mark(-1); nudge(); const ok = B.legal(st, a, b);
+      B.swap(st, a, b); sync(); api.sfx('tick'); await wait(130); if (over()) return;
+      if (!ok) { B.swap(st, a, b); sync(); api.sfx('bad'); await wait(130); busy = false; return; }
+      let wave = 0, at = [b, a];
+      for (;;) {
+        const old = st.g.slice(), r = B.clear(st, ++wave, at); if (!r) break; at = null;
+        pts += r.points; say(); api.score(pts); api.progress(Math.min(1, pts / p.target)); api.sfx(wave > 1 || r.gone.length > 5 ? 'good' : 'place');
+        msg.textContent = wave > 1 ? `Chain of ${wave}! +${r.points}` : `+${r.points}`;
+        const dying = r.gone.map(i => old[i]).map(c => { const e = els.get(c.id); els.delete(c.id); e.classList.add('pop1'); return e; }); sync(); r.made.forEach(i => els.get(st.g[i].id).classList.add('born'));
+        await wait(150); dying.forEach(e => e.remove()); if (dead) return; // tiles still land after time is up
+        const fresh = B.fall(st), ix = new Map(st.g.map((c, i) => [c.id, i]));
+        const n = {}; fresh.forEach(f => { const x = ix.get(f.id) % W; n[x] = Math.max(n[x] || 0, f.from); });
+        fresh.forEach(f => { const i = ix.get(f.id), e = make(st.g[i]); e.style.transition = 'none'; place(e, i % W, (i / W | 0) - n[i % W]); }); board.offsetWidth; fresh.forEach(f => { els.get(f.id).style.transition = ''; });
+        sync(); await wait(210); if (over()) return;
+      }
+      if (!B.moves(st).length) { msg.textContent = 'No moves left, so the tray was mixed'; B.mixUp(st); els.forEach(e => e.remove()); els.clear(); sync(); }
+      busy = false; nudge();
+    };
+    const cell = e => { const r = board.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) / r.width * W), y = Math.floor((e.clientY - r.top) / r.height * H); return x < 0 || y < 0 || x >= W || y >= H ? -1 : y * W + x; };
+    drag(board, {
+      start(e) { const i = cell(e); if (i < 0 || busy || dead) return false; nudge(); from = { i, x: e.clientX, y: e.clientY }; if (sel >= 0 && B.near(sel, i)) { const s = sel; from = null; go(s, i); } else { const s = sel; mark(s === i ? -1 : i); } },
+      move(e) { if (!from) return; const dx = e.clientX - from.x, dy = e.clientY - from.y, z = board.clientWidth / W * .4; if (Math.max(Math.abs(dx), Math.abs(dy)) < z) return; const i = from.i, x = i % W, y = i / W | 0, hz = Math.abs(dx) > Math.abs(dy), X = x + (hz ? Math.sign(dx) : 0), Y = y + (hz ? 0 : Math.sign(dy)); from = null; if (X < 0 || Y < 0 || X >= W || Y >= H) return; go(i, Y * W + X); },
+      end() { from = null; },
+    });
+    el.append(goal, board, msg); sync(); say(); api.score(0); nudge();
+    return () => { dead = true; clearTimeout(idle); };
+  },
+};
+
+BR.games = [marble, cars, tiles, bake, water, rope, words, guess, cage, strike, memory, math];
 BR.game = id => BR.games.find(g => g.id === id);
 BR.ui = { h, btn, svg };
 })();

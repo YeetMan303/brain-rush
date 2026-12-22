@@ -276,4 +276,143 @@ BR.math = {
     return { qs };
   },
 };
+
+/* ---------- Mahjong Tiles: pairs of free tiles come off a stack ----------
+   Positions are in half tiles: { x, y, z }. Each layer sits half a tile in from the one below. */
+BR.tiles = {
+  FACES: 20,
+  links(pos) { // for each tile: what lies on top of it, and its left and right neighbours
+    return pos.map(a => {
+      const o = { up: [], l: [], r: [] };
+      pos.forEach((b, j) => {
+        if (b.z === a.z + 1 && Math.abs(b.x - a.x) < 2 && Math.abs(b.y - a.y) < 2) o.up.push(j);
+        if (b.z === a.z && Math.abs(b.y - a.y) < 2) { if (b.x === a.x - 2) o.l.push(j); if (b.x === a.x + 2) o.r.push(j); }
+      });
+      return o;
+    });
+  },
+  free: (links, on, i) => on[i] && !links[i].up.some(j => on[j]) && (!links[i].l.some(j => on[j]) || !links[i].r.some(j => on[j])),
+  pairs(links, on, face) {
+    const f = on.map((_, i) => i).filter(i => BR.tiles.free(links, on, i)), out = [];
+    f.forEach((a, k) => f.slice(k + 1).forEach(b => { if (face[a] === face[b]) out.push([a, b]); }));
+    return out;
+  },
+  // Deals faces (a list with one entry per pair) by taking the stack apart, so the deal can always be cleared.
+  // Returns { face, order } or null when this shape cannot be taken apart in pairs.
+  deal(r, links, on, faces) {
+    const deck = r.shuffle(faces);
+    for (let t = 0; t < 60; t++) {
+      const left = on.slice(), face = Array(on.length).fill(-1), order = [];
+      for (const f of deck) {
+        const fr = left.map((_, i) => i).filter(i => BR.tiles.free(links, left, i)); if (fr.length < 2) break;
+        const [a, b] = r.shuffle(fr); left[a] = left[b] = false; face[a] = face[b] = f; order.push([a, b]);
+      }
+      if (order.length === deck.length) return { face, order };
+    }
+    return null;
+  },
+  shape(r, w, layers, want) {
+    for (let hh = 3; hh <= 8; hh++) {
+      let pos = []; for (let z = 0; z < layers; z++) for (let y = 0; y < hh - z; y++) for (let x = 0; x < w - z; x++) pos.push({ x: x * 2 + z, y: y * 2 + z, z });
+      if (pos.length < want) continue;
+      const covered = a => pos.some(b => b.z === a.z + 1 && Math.abs(b.x - a.x) < 2 && Math.abs(b.y - a.y) < 2);
+      while (pos.length > want) { // nibble uncovered tiles off in mirrored pairs
+        const c = pos.filter(a => !covered(a)), a = r.pick(c), mx = 2 * (w - 1) - a.x;
+        pos = pos.filter(b => !(b.z === a.z && b.y === a.y && (b.x === a.x || (b.x === mx && pos.length > want + 1))));
+      }
+      return pos;
+    }
+  },
+  create(seed, level) {
+    const r = BR.rng(seed), want = 2 * Math.round(8 + level * 0.7), w = level <= 4 ? 4 : level <= 12 ? 5 : level <= 24 ? 6 : 7, layers = level <= 6 ? 2 : level <= 20 ? 3 : 4;
+    for (;;) {
+      const pos = BR.tiles.shape(r, w, layers, want), links = BR.tiles.links(pos), kinds = clamp(Math.round(want / 4), 6, BR.tiles.FACES);
+      const set = r.shuffle([...Array(BR.tiles.FACES).keys()]).slice(0, kinds), faces = Array.from({ length: pos.length / 2 }, (_, i) => set[i % kinds]);
+      const d = BR.tiles.deal(r, links, pos.map(() => true), faces);
+      if (d) return { pos, links, face: d.face, order: d.order };
+    }
+  },
+};
+
+/* ---------- Cakes & Pies: swap neighbours to line up three or more ----------
+   A cell is { id, k: kind, s: '' | 'row' | 'col' | 'burst' | 'party' }. Party cakes have kind -1. */
+BR.bake = {
+  W: 7, H: 8,
+  create(seed, level) {
+    const kinds = level <= 6 ? 5 : level <= 24 ? 6 : 7;
+    return { kinds, seed, target: Math.round((BR.bake.BASE[kinds] * (0.42 + level * 0.012)) / 50) * 50 };
+  },
+  BASE: { 5: 3400, 6: 2200, 7: 1600 }, // what a steady player scores in 60 s, measured by simulation
+  // Each column has its own supply, so two phones that make the same moves see the same cakes.
+  start(p) {
+    const { W, H } = BR.bake, r = BR.rng(p.seed), st = { kinds: p.kinds, id: 0, g: [], feed: Array.from({ length: W }, (_, x) => BR.rng((p.seed ^ Math.imul(x + 1, 0x9E3779B1)) >>> 0)), mix: BR.rng(p.seed + 1 >>> 0) };
+    do { st.g = []; for (let i = 0; i < W * H; i++) { const x = i % W, no = []; if (x > 1 && st.g[i - 1].k === st.g[i - 2].k) no.push(st.g[i - 1].k); if (i >= 2 * W && st.g[i - W].k === st.g[i - 2 * W].k) no.push(st.g[i - W].k); let k; do k = r.int(p.kinds); while (no.includes(k)); st.g.push({ id: st.id++, k, s: '' }); } } while (!BR.bake.moves(st).length);
+    return st;
+  },
+  near: (a, b) => { const W = BR.bake.W; return (Math.abs(a - b) === W) || (Math.abs(a - b) === 1 && (a / W | 0) === (b / W | 0)); },
+  runs(g) {
+    const { W, H } = BR.bake, out = [];
+    const scan = (n, at, len, d) => { for (let l = 0; l < n; l++) for (let s = 0; s < len;) { const k = g[at(l, s)].k; let e = s + 1; while (e < len && g[at(l, e)].k === k) e++; if (k >= 0 && e - s >= 3) out.push({ d, k, c: Array.from({ length: e - s }, (_, i) => at(l, s + i)) }); s = e; } };
+    scan(H, (y, x) => y * W + x, W, 'h'); scan(W, (x, y) => y * W + x, H, 'v');
+    return out;
+  },
+  swap(st, a, b) { [st.g[a], st.g[b]] = [st.g[b], st.g[a]]; },
+  // Would swapping a and b do anything?
+  legal(st, a, b) {
+    const g = st.g; if (!BR.bake.near(a, b)) return false;
+    if (g[a].k < 0 || g[b].k < 0 || (g[a].s && g[b].s)) return true;
+    BR.bake.swap(st, a, b); const { W, H } = BR.bake;
+    const ok = [a, b].some(i => { const k = g[i].k, x = i % W, y = i / W | 0, run = (dx, dy) => { let n = 1; for (const s of [-1, 1]) for (let q = 1; ; q++) { const X = x + dx * q * s, Y = y + dy * q * s; if (X < 0 || Y < 0 || X >= W || Y >= H || g[Y * W + X].k !== k) break; n++; } return n; }; return run(1, 0) > 2 || run(0, 1) > 2; });
+    BR.bake.swap(st, a, b); return ok;
+  },
+  moves(st) {
+    const { W, H } = BR.bake, out = [];
+    for (let i = 0; i < W * H; i++) { if (i % W < W - 1 && BR.bake.legal(st, i, i + 1)) out.push([i, i + 1]); if (i < W * (H - 1) && BR.bake.legal(st, i, i + W)) out.push([i, i + W]); }
+    return out;
+  },
+  // Clears one wave. at: the two cells just swapped (first wave only). wave: 1, 2, 3... for the chain bonus.
+  // Returns null when nothing is left to clear, else { gone: [index], made: [index], points }.
+  clear(st, wave, at) {
+    const { W, H } = BR.bake, g = st.g, gone = new Set(), q = [], made = new Map();
+    const hit = i => { if (!gone.has(i)) { gone.add(i); q.push(i); } };
+    const line = (i, d) => { if (d === 'row') for (let x = 0; x < W; x++) hit((i / W | 0) * W + x); else for (let y = 0; y < H; y++) hit(y * W + i % W); };
+    const kind = k => g.forEach((c, i) => { if (c && c.k === k) hit(i); });
+    const spent = new Set();
+    if (at) {
+      const [a, b] = at, A = g[a], B = g[b];
+      if (A.k < 0 && B.k < 0) { spent.add(a).add(b); g.forEach((_, i) => hit(i)); }
+      else if (A.k < 0 || B.k < 0) { const p = A.k < 0 ? a : b, o = p === a ? b : a; spent.add(p); hit(p); if (g[o].s) g.forEach((c, i) => { if (c.k === g[o].k && !c.s) c.s = g[o].s; }); kind(g[o].k); }
+      else if (A.s && B.s) { spent.add(a).add(b); hit(a); hit(b); const n = [A.s, B.s].filter(s => s === 'burst').length, x = b % W, y = b / W | 0; if (!n) { line(b, 'row'); line(b, 'col'); } else for (let i = 0; i < W * H; i++) { const dx = Math.abs(i % W - x), dy = Math.abs((i / W | 0) - y); if (n === 2 ? dx < 3 && dy < 3 : dx < 2 || dy < 2) hit(i); } }
+    }
+    // Runs that cross count as one group; big groups leave a special cake behind.
+    const groups = []; for (const r of BR.bake.runs(g)) { const t = groups.filter(o => o.c.some(i => r.c.includes(i))), n = { c: [...new Set([...t.flatMap(o => o.c), ...r.c])], runs: [...t.flatMap(o => o.runs), r] }; t.forEach(o => groups.splice(groups.indexOf(o), 1)); groups.push(n); }
+    for (const o of groups) {
+      const long = Math.max(...o.runs.map(r => r.c.length)), s = long >= 5 ? 'party' : new Set(o.runs.map(r => r.d)).size > 1 ? 'burst' : long === 4 ? (o.runs[0].d === 'h' ? 'col' : 'row') : '';
+      if (s) made.set(at?.find(i => o.c.includes(i)) ?? o.c[o.c.length >> 1], { k: s === 'party' ? -1 : o.runs[0].k, s });
+      o.c.forEach(hit);
+    }
+    if (!gone.size) return null;
+    while (q.length) {
+      const i = q.pop(), c = g[i]; if (!c.s || spent.has(i)) continue; spent.add(i);
+      if (c.s === 'row' || c.s === 'col') line(i, c.s);
+      else if (c.s === 'burst') { const x = i % W, y = i / W | 0; for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) if (x + dx >= 0 && x + dx < W && y + dy >= 0 && y + dy < H) hit((y + dy) * W + x + dx); }
+      else { const n = Array(st.kinds).fill(0); g.forEach((o, j) => { if (o.k >= 0 && !gone.has(j)) n[o.k]++; }); kind(n.indexOf(Math.max(...n))); }
+    }
+    for (const i of gone) g[i] = null;
+    for (const [i, c] of made) g[i] = { id: st.id++, ...c };
+    return { gone: [...gone], made: [...made.keys()], points: gone.size * 10 * wave };
+  },
+  // Drops everything into the gaps. Returns the new cells as { id, from: rows above the board }.
+  fall(st) {
+    const { W, H } = BR.bake, fresh = [];
+    for (let x = 0; x < W; x++) {
+      const col = []; for (let y = H - 1; y >= 0; y--) if (st.g[y * W + x]) col.push(st.g[y * W + x]);
+      let n = 0; while (col.length < H) { const c = { id: st.id++, k: st.feed[x].int(st.kinds), s: '' }; col.push(c); fresh.push({ id: c.id, from: ++n }); }
+      col.forEach((c, i) => { st.g[(H - 1 - i) * W + x] = c; });
+    }
+    return fresh;
+  },
+  // No move left: rearrange what is there until there is one and nothing is already lined up.
+  mixUp(st) { let n = 0; do { st.g = st.mix.shuffle(st.g); if (++n > 200) st.g.forEach(c => { if (!c.s) c.k = st.mix.int(st.kinds); }); } while (BR.bake.runs(st.g).length || !BR.bake.moves(st).length); },
+};
 })();

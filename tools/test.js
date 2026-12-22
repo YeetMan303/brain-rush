@@ -1,12 +1,17 @@
 // node tools/test.js : every game at every level must be buildable, solvable, and identical on two phones.
+globalThis.location = globalThis.location || { protocol: 'http:', search: '' }; // net.js reads it
 require('../js/logic.js'); require('../js/banks.js'); require('../js/net.js'); const BR = globalThis.BR, assert = require('assert');
 let n = 0, multi = 0, cages = 0, slow = 0;
 for (let l = 1; l <= 40; l++) for (let k = 0; k < 6; k++) {
   const seed = (l * 7919 + k * 104729) >>> 0;
-  for (const g of ['marble', 'cars', 'water', 'rope', 'words', 'guess', 'cage', 'strike', 'memory', 'math']) {
+  for (const g of ['marble', 'cars', 'tiles', 'bake', 'water', 'rope', 'words', 'guess', 'cage', 'strike', 'memory', 'math']) {
     const t = performance.now(), p = BR[g].create(seed, l); slow = Math.max(slow, performance.now() - t); assert.deepEqual(p, BR[g].create(seed, l), g + ' differs'); n++;
     if (g === 'marble') { assert.equal(p.fixed.filter(c => !c).length, p.tray.reduce((s, t) => s + t.cells.length, 0)); for (const t of p.tray) { const c = [...p.solution].map((x, i) => x === t.id ? [i % 11, i / 11 | 0] : 0).filter(Boolean), key = JSON.stringify(BR.marble.norm(c)); assert(BR.marble.orients(t.cells).some(o => JSON.stringify(o) === key), 'piece cannot fit'); } }
     if (g === 'cars' && k < 2) { const s = BR.cars.solve(p.cars); assert(s && s.length === p.best, `cars ${l}: ${s && s.length} vs ${p.best}`); }
+    if (g === 'tiles') { const on = p.pos.map(() => true); for (const [a, b] of p.order) { assert(p.face[a] === p.face[b] && BR.tiles.free(p.links, on, a) && BR.tiles.free(p.links, on, b), 'tile pair not free'); on[a] = on[b] = false; } assert(!on.some(Boolean)); assert(p.pos.every((a, i) => p.pos.every((b, j) => i === j || a.z !== b.z || Math.abs(a.x - b.x) > 1 || Math.abs(a.y - b.y) > 1)), 'tiles overlap'); }
+    if (g === 'bake') { // two phones making the same moves must see the same board all the way through
+      const go = () => { const B = BR.bake, st = B.start(p), r = BR.rng(seed); let pts = 0; assert(!B.runs(st.g).length); for (let t = 0; t < 25; t++) { const m = B.moves(st); if (!m.length) { B.mixUp(st); continue; } const [a, b] = r.pick(m); B.swap(st, a, b); let w = 0, x, at = [b, a]; while ((x = B.clear(st, ++w, at))) { at = null; pts += x.points; B.fall(st); assert(st.g.length === 56 && st.g.every(Boolean) && new Set(st.g.map(c => c.id)).size === 56); } assert(w > 1, 'legal move did nothing'); } return [pts, st.g]; };
+      assert.deepEqual(go(), go()); }
     if (g === 'cage') { assert(BR.cage.check(p, p.sol).done); cages++; if (BR.cage.count(p) !== 1) multi++; }
     if (g === 'strike') { const r = BR.strike.lines(p, p.keep.map(x => !x)); assert([...r.rows, ...r.cols].every(Boolean)); }
     if (g === 'words') { assert(p.common.length >= 9 && p.common.every(w => p.all.includes(w))); assert(p.target <= p.common.reduce((s, w) => s + BR.words.points(w), 0)); }
@@ -15,6 +20,14 @@ for (let l = 1; l <= 40; l++) for (let k = 0; k < 6; k++) {
   }
 }
 assert.deepEqual(BR.guess.mark('allee', 'apple'), [2, 1, 0, 0, 2]);
+// special cakes: 4 in a row, 5 in a row, a crossing, and a party cake swap
+{ const B = BR.bake, mk = (cells) => { const st = B.start({ seed: 1, kinds: 7 }); st.g = st.g.map((_, i) => ({ id: i, k: (i % 7 + 2 * (i / 7 | 0)) % 5 + 1, s: '' })); for (const [i, k, s = ''] of cells) st.g[i] = { id: i, k, s }; st.id = 99; return st; };
+  let st = mk([[0, 0], [1, 0], [2, 0], [3, 0]]), x = B.clear(st, 1, [2, 9]); assert.equal(x.points, 40); assert.deepEqual([st.g[2].k, st.g[2].s], [0, 'col']);
+  st = mk([[0, 0], [1, 0], [2, 0], [3, 0], [4, 0]]); B.clear(st, 1, [2, 9]); assert.equal(st.g[2].s, 'party');
+  st = mk([[0, 0], [1, 0], [2, 0], [7, 0], [14, 0]]); B.clear(st, 1, [0, 7]); assert.equal(st.g[0].s, 'burst');
+  st = mk([[0, -1, 'party']]); const k = st.g[1].k, n = st.g.filter(c => c.k === k).length; x = B.clear(st, 1, [0, 1]); assert(x.gone.length === n + 1);
+  st = mk([[21, 0, 'row'], [22, 0], [23, 0]]); assert(B.clear(st, 1).gone.length === 7);
+  st = mk([[21, 0, 'row'], [22, 0, 'col']]); assert(B.legal(st, 21, 22)); assert(B.clear(st, 1, [22, 21]).gone.length === 14); }
 const J = BR.judge, race = {}, timed = { timed: 75 };
 assert.equal(J(race, [{ id: 'a', r: { t: 900 } }, { id: 'b', r: null }], 200), undefined); assert.equal(J(race, [{ id: 'a', r: { t: 900 } }, { id: 'b', r: { t: 800 } }], 200), 'b');
 assert.equal(J(race, [{ id: 'a', r: { out: true } }, { id: 'b', r: { out: true } }], 0), null); assert.equal(J(timed, [{ id: 'a', r: { t: 1, s: 4 } }, { id: 'b', r: { t: 1, s: 9 } }], 0), 'b');

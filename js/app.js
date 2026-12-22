@@ -40,7 +40,7 @@ let trayAt = 0;
 function home() {
   const el = screen('home'); quit = null;
   const top = h('div', 'hero'), kase = btn('', 'case', () => { trayAt++; fill(); sfx('place'); }), lid = h('div', 'lid'), tray = h('div', 'mtray'); kase.setAttribute('aria-label', 'Shuffle the marbles');
-  lid.append(h('h1', '', 'Brain Rush'), h('p', '', 'Ten puzzles. Fastest brain wins.')); kase.append(lid, h('div', 'hinge'), tray);
+  lid.append(h('h1', '', 'Brain Rush'), h('p', '', 'Twelve puzzles. Fastest brain wins.')); kase.append(lid, h('div', 'hinge'), tray);
   const fill = () => { const s = BR.banks.marble[(trayAt * 7 + 3) % BR.banks.marble.length]; tray.textContent = ''; [...s].forEach((c, i) => { const d = h('div', 'mcell'), b = h('i', 'bead'); b.style.setProperty('--c', BR.marbleColors[c]); b.style.animationDelay = (i % 11 + (i / 11 | 0)) * 18 + 'ms'; d.append(b); tray.append(d); }); }; fill();
   top.append(kase); el.append(top);
   const vs = h('section', 'vs'); vs.append(h('h2', '', 'Race someone'));
@@ -66,8 +66,8 @@ function solo(g, l, tryNo = 0) {
     if (ok) { const st = S.stars[g.id] = S.stars[g.id] || {}; st[l] = Math.max(st[l] || 0, got); save(); }
     setTimeout(() => { if (app.className.split(' ')[0] !== 'play' || !el.contains(top)) return; sfx(ok ? 'win' : 'lose'); if (ok) confetti();
       const more = ok && l < LEVELS, kids = [h('h2', '', ok ? 'Solved!' : x.why || 'So close'), stars(got), h('p', '', g.timed ? `${x.s} points. The goal was ${target}.` : ok ? `Your time: ${clock(x.t)}. Three stars: under ${clock(par)}.` : 'Have another go.')];
-      if (g.timed) { const miss = x.puzzle.common.filter(w => ![...document.querySelectorAll('.wlist span')].some(s => s.textContent === w)).sort((a, b) => b.length - a.length).slice(0, 8); if (miss.length) kids.push(h('p', 'small', 'You could also have made: ' + miss.join(', '))); }
-      kids.push(more ? btn('Next level', 'b main', () => solo(g, l + 1)) : btn(ok ? 'All levels' : 'Try again', 'b main', () => ok ? levels(g) : solo(g, l)), btn(more ? 'Play it again' : 'All levels', 'b', () => more ? solo(g, l) : levels(g))); sheet(...kids); }, ok ? 900 : 500);
+      if (x.puzzle.common) { const miss = x.puzzle.common.filter(w => ![...document.querySelectorAll('.wlist span')].some(s => s.textContent === w)).sort((a, b) => b.length - a.length).slice(0, 8); if (miss.length) kids.push(h('p', 'small', 'You could also have made: ' + miss.join(', '))); }
+      kids.push(more ? btn('Next level', 'b main', () => solo(g, l + 1)) : btn(ok ? 'All levels' : 'Try again', 'b main', () => ok ? levels(g) : solo(g, l)), btn(ok ? 'Play it again' : 'All levels', 'b', () => ok ? solo(g, l) : levels(g))); sheet(...kids); }, ok ? 900 : 500);
   } });
   top.append(r.time); leave = () => { r.stop(); unsheet(); };
 }
