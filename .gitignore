@@ -1,0 +1,5 @@
+android/build/
+*.apk
+*.keystore
+.claude/
+node_modules/
