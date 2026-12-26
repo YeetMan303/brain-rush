@@ -1,8 +1,9 @@
 // node tools/test.js : every game at every level must be buildable, solvable, and identical on two phones.
 globalThis.location = globalThis.location || { protocol: 'http:', search: '' }; // net.js reads it
-require('../js/logic.js'); require('../js/banks.js'); require('../js/net.js'); require('../js/stack.js'); const BR = globalThis.BR, assert = require('assert');
+require('../js/logic.js'); require('../js/banks.js'); require('../js/net.js'); require('../js/stack.js'); require('../js/world.js'); require('../js/logic2.js'); const BR = globalThis.BR, assert = require('assert');
+const part = process.argv[2]; // node tools/test.js 1, 2 or 3 runs one section, so they can run side by side
 let n = 0, multi = 0, cages = 0, slow = 0;
-for (let l = 1; l <= 40; l++) for (let k = 0; k < 6; k++) {
+if (!part || part === '1') for (let l = 1; l <= 40; l++) for (let k = 0; k < 6; k++) {
   const seed = (l * 7919 + k * 104729) >>> 0;
   for (const g of ['marble', 'cars', 'tiles', 'bake', 'water', 'rope', 'words', 'guess', 'cage', 'strike', 'memory', 'math']) {
     const t = performance.now(), p = BR[g].create(seed, l); slow = Math.max(slow, performance.now() - t); assert.deepEqual(p, BR[g].create(seed, l), g + ' differs'); n++;
@@ -31,8 +32,17 @@ assert.deepEqual(BR.guess.mark('allee', 'apple'), [2, 1, 0, 0, 2]);
 const J = BR.judge, race = {}, timed = { timed: 75 };
 assert.equal(J(race, [{ id: 'a', r: { t: 900 } }, { id: 'b', r: null }], 200), undefined); assert.equal(J(race, [{ id: 'a', r: { t: 900 } }, { id: 'b', r: { t: 800 } }], 200), 'b');
 assert.equal(J(race, [{ id: 'a', r: { out: true } }, { id: 'b', r: { out: true } }], 0), null); assert.equal(J(timed, [{ id: 'a', r: { t: 1, s: 4 } }, { id: 'b', r: { t: 1, s: 9 } }], 0), 'b');
+// the second batch: one answer each, always finishable, same on both phones
+if (!part || part === '2') for (let l = 1; l <= 40; l++) for (let k = 0; k < 6; k++) { const seed = l * 6151 + k * 3571;
+  for (const g of ['zebra', 'case', 'crowd', 'globe', 'juice', 'laser']) { const p = BR[g].create(seed, l); if (k < 2) assert.deepEqual(p, BR[g].create(seed, l), g + ' differs'); n++;
+    if (g === 'zebra') { assert.equal(BR.zebra.count(p.n, p.k, p.clues), 1); const pos = p.sol.map(h => h.reduce((o, i, at) => (o[i] = at, o), [])); for (const c of p.clues) { const a = pos[c.a[0]][c.a[1]], b = c.b && pos[c.b[0]][c.b[1]]; assert({ same: a === b, not: a !== b, next: Math.abs(a - b) === 1, left: a === b - 1, before: a < b, at: a === c.at, notat: a !== c.at }[c.t], c.text); } }
+    if (g === 'case') { const all = BR.case.worlds(p.n).filter(w => [...p.clues, ...p.words].every(q => BR.case.test(q, w))), a = p.answer; assert(all.length && all.every(w => w[2] === a.who && w[0][w[2]] === a.room && w[1][w[2]] === a.tool), 'case has two answers'); }
+    if (g === 'crowd') for (const s of p.scenes) s.want.forEach((c, i) => { const m = s.who.filter(q => BR.critter.same(q.c, c)); assert(m.length === 1 && m[0].hit === i && m[0].x < s.w - 10 && m[0].y < s.h, 'crowd target'); });
+    if (g === 'globe') { assert(p.fair && p.crew.filter(c => c.guilty).length === 1); for (const s of p.stops) assert(s.opts.includes(s.to) && new Set(s.opts).size === s.opts.length && !s.opts.includes(s.at) && s.clues.length === 3); const g = p.crew.find(c => c.guilty); assert.equal(p.crew.filter(c => p.hints.every(t => BR.critter.words(c.c).some(w => t === `The thief ${w}.`))).length, 1); assert(g); }
+    if (g === 'juice') { const t = p.t.map(q => q.slice()); for (const [a, b] of p.path) assert(BR.juice.pour(t, a, b) > 0); assert(BR.juice.done(t)); }
+    if (g === 'laser') { const lit = m => p.stars.filter(i => BR.laser.trace(p, m).hit.has(i)).length; assert(lit(p.sol) === p.stars.length && lit(p.start) < p.stars.length); } } }
 // Jelly Stack: same tank on both phones, the computer can finish it, and a rival's view survives the trip
-{ const S = BR.stack; let won = 0, runs = 0, chains = 0;
+if (!part || part === '3') { const S = BR.stack; let won = 0, runs = 0, chains = 0;
   for (let l = 1; l <= 40; l += 3) for (let k = 0; k < 3; k++) { const seed = l * 77 + k, p = S.create(seed, l); assert.deepEqual(p, S.create(seed, l)); n++;
     const go = (x = 0) => { const r = BR.rng(seed + x); let c = 0; const t = new S.Tank(p, (e, d) => { if (e === 'pop' && d.wave > 1) c++; }, p.solo), d = S.driver(t, S.PACE[2], r); while (t.time < 4e5 && t.phase !== 'won' && t.phase !== 'out') { d(20); t.tick(20); for (const i in t.g) if (t.g[i]) { const m = t.g[i].m; assert((!(m & 2) || t.g[+i + 1]?.m & 8) && (!(m & 4) || t.g[+i + 8]?.m & 1), 'jelly joined to nothing'); } } return [t.phase, t.time, t.stars, c, t]; };
     const a = go(), b = go(); assert.deepEqual(a.slice(0, 4), b.slice(0, 4)); runs++; chains += a[3]; if (Array.from({ length: 24 }, (_, x) => x).some(x => (x ? go(x) : a)[0] === 'won')) won++; const v = a[4].view(), r = S.readView(JSON.parse(JSON.stringify(v))); for (let i = 24; i < 136; i++) assert.equal(r.g[i]?.k, a[4].g[i]?.k); assert(JSON.stringify(v).length < 600); }
