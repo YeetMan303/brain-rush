@@ -172,5 +172,40 @@ const laser = {
     el.append(info, cv); tell(); loop(); return () => cancelAnimationFrame(raf);
   },
 };
-BR.games.splice(5, 0, zebra, sleuth, crowd, globe, juice, laser);
+/* ---------- Seven Hive ---------- */
+const HCOL = ['', '#3f7bff', '#17b5a6', '#4fc13f', '#ffd21f', '#ff8a1f', '#f0356b', '#ffffff'], HINK = v => v === 1 || v === 6 ? '#fff' : '#16181c', hexPts = (x, y, s) => Array.from({ length: 6 }, (_, i) => `${(x + s * Math.sin(i * Math.PI / 3)).toFixed(2)},${(y - s * Math.cos(i * Math.PI / 3)).toFixed(2)}`).join(' ');
+const hexTile = (x, y, v, s = 9.1, cls = '') => `<g class="hx ${cls}"><polygon points="${hexPts(x, y + 1, s)}" fill="#0005"/><polygon points="${hexPts(x, y, s)}" fill="${HCOL[v]}"/><polygon points="${hexPts(x, y - .5, s * .8)}" fill="#fff" opacity=".2"/><text x="${x}" y="${y + 3.7}" fill="${HINK(v)}">${v}</text></g>`;
+const HXY = ([q, r]) => [17.32 * (q + r / 2), 15 * r];
+const hive = {
+  id: 'hive', name: 'Seven Hive', tag: 'Match numbers, make 7', color: '#c77700', par: l => Math.round(20 + l * 2.3),
+  how: 'Drag number tiles onto the honeycomb. Three or more matching numbers that touch melt into the next number up. Keep going until you make a 7! Tap a pair to turn it.',
+  icon: ic(`<g transform="translate(32 32) scale(1.45)" font-family="Titan One,sans-serif" font-size="11" text-anchor="middle">${hexTile(-9, -7, 5)}${hexTile(9, -7, 6)}${hexTile(0, 9, 7, 10.5)}</g>`),
+  create: BR.hive.create,
+  mount(el, p, api) {
+    const H = BR.hive, st = H.start(p), pos = H.cells.map(HXY), svg = (cls, box) => { const d = h('div', cls); d.innerHTML = `<svg viewBox="${box}" aria-hidden="true"></svg>`; return d; };
+    const goal = h('p', 'info'), board = svg('hvboard', '-46 -43 92 88'), tray = h('div', 'hvtray'), now = svg('hvnow', '-23 -21 46 42'), nxt = svg('hvnext', '-23 -21 46 42'), msg = h('p', 'wmsg ok'), S = board.firstChild; let pc = H.piece(st, 0), dir = 0, busy = false, dead = false, ghost = null, spot = null, from = null; const wait = ms => new Promise(r => setTimeout(r, ms));
+    now.setAttribute('role', 'button'); now.setAttribute('aria-label', 'Your tiles. Drag to the board, tap to turn.');
+    const shape = (a, d) => { if (a.length === 1) return [[0, 0]]; const [x, y] = HXY([[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]][d]); return [[-x / 2, -y / 2], [x / 2, y / 2]]; };
+    const paint = (g = st.g, hot = [], cls = '') => { S.innerHTML = g.map((v, i) => { const [x, y] = pos[i]; if (v === 9) return `<polygon points="${hexPts(x, y, 9.1)}" fill="#6b4a2c"/><path d="M${x - 4} ${y - 4}l8 8m0-8l-8 8" stroke="#a97c4e" stroke-width="2.500" stroke-linecap="round"/>`; return `<polygon points="${hexPts(x, y, 9.1)}" fill="#463018"/>` + (v ? hexTile(x, y, v, 9.1, hot.includes(i) ? cls : '') : ''); }).join('') + (spot && !busy ? spot.map((i, k) => `<polygon points="${hexPts(...pos[i], 8.6)}" fill="${HCOL[pc[k]]}" opacity=".6" stroke="#fff" stroke-width="1.500"/>`).join('') : ''); };
+    const say = () => { goal.textContent = p.need > 1 ? `Sevens made: ${st.made} of ${p.need}` : 'Make a 7 to win'; api.progress(Math.min(1, (st.made + (st.made < p.need ? Math.max(0, Math.max(...st.g.filter(v => v !== 9)) - p.low - 1) / (7 - p.low) : 0)) / p.need)); };
+    const show = () => { const a = shape(pc, dir); now.firstChild.innerHTML = a.map(([x, y], k) => hexTile(x, y, pc[k])).join(''); const n = H.piece(st, st.n + 1); nxt.firstChild.innerHTML = shape(n, 0).map(([x, y], k) => hexTile(x, y, n[k])).join(''); now.classList.toggle('two', pc.length > 1); };
+    const drop = async s => {
+      busy = true; spot = null; const g = st.g.slice(); s.forEach((c, k) => { g[c] = pc[k]; }); const steps = H.put(st, pc, s); api.sfx('place'); paint(g, s, 'born'); now.style.visibility = 'hidden'; let cur = g; if (steps.length) await wait(170);
+      for (const [k, q] of steps.entries()) { if (dead) return; paint(cur, q.from, 'melt'); await wait(190); if (dead) return; cur = q.g; api.sfx(q.v === 7 || k ? 'good' : 'snip'); if (q.v === 7) { const t = q.g.slice(); t[q.at] = 7; q.boom.forEach(i => { t[i] = 0; }); paint(t, [q.at], 'seven'); msg.textContent = 'Seven!'; await wait(420); } else { paint(cur, [q.at], 'born'); msg.textContent = k ? `Chain of ${k + 1}!` : ''; await wait(150); } }
+      if (dead) return; if (!steps.length) msg.textContent = ''; say(); if (st.made >= p.need) return api.win(); pc = H.piece(st, st.n);
+      while (!H.fits(st, pc)) { msg.textContent = 'Hive full! Clearing the lowest tiles…'; api.sfx('bad'); await wait(2500); if (dead) return; H.sweep(st); paint(); say(); }
+      busy = false; now.style.visibility = ''; show(); paint(st.g, steps.length ? [] : s);
+    };
+    const aim = e => { // the lifted tiles float above the finger so you can see where they land
+      const r = board.getBoundingClientRect(), u = r.width / 92, a = shape(pc, dir), X = e.clientX, Y = e.clientY - (e.pointerType === 'mouse' ? 0 : 62); ghost.style.left = X + 'px'; ghost.style.top = Y + 'px';
+      const x = (X - r.left) / u - 46 + a[0][0], y = (Y - r.top) / u - 43 + a[0][1]; let b = -1, d = 9.5; pos.forEach(([p1, q1], i) => { const t = Math.hypot(p1 - x, q1 - y); if (t < d) { d = t; b = i; } }); const s = H.spot(st, pc, b, dir); if (String(s) !== String(spot)) { spot = s; paint(); if (s) api.sfx('tick'); }
+    };
+    const lift = () => { ghost?.remove(); ghost = null; now.classList.remove('up'); };
+    let id = null; now.addEventListener('pointerdown', e => { if (id !== null || busy || dead) return; id = e.pointerId; from = [e.clientX, e.clientY]; try { now.setPointerCapture(id); } catch {} e.preventDefault(); });
+    now.addEventListener('pointermove', e => { if (e.pointerId !== id) return; if (!ghost) { if (Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 8) return; ghost = h('div', 'hvghost'); ghost.innerHTML = now.innerHTML; ghost.style.width = board.clientWidth / 92 * 46 + 'px'; el.append(ghost); now.classList.add('up'); } aim(e); });
+    for (const t of ['pointerup', 'pointercancel']) now.addEventListener(t, e => { if (e.pointerId !== id) return; id = null; if (!ghost) { if (t === 'pointerup' && pc.length > 1 && !busy) { dir = (dir + 1) % 6; api.sfx('tick'); show(); } return; } lift(); const s = spot; spot = null; if (s && t === 'pointerup' && !el.classList.contains('done')) drop(s); else paint(); });
+    const side = h('div', 'hvside'); side.append(h('b', '', 'Next'), nxt); tray.append(now, side); el.append(goal, board, msg, tray); paint(); show(); say(); return () => { dead = true; lift(); };
+  },
+};
+BR.games.splice(5, 0, hive, zebra, sleuth, crowd, globe, juice, laser);
 })();

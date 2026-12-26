@@ -171,4 +171,34 @@ BR.laser = {
     }
   },
 };
+
+/* ---------- Seven Hive: drop number tiles on a honeycomb, three touching matches melt into the next number, make 7s ---------- */
+const HD = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]]; // the six directions, clockwise from the right
+const HC7 = []; for (let r = -2; r <= 2; r++) for (let q = -2; q <= 2; q++) if (Math.abs(q + r) <= 2) HC7.push([q, r]);
+const HN = HC7.map(([q, r]) => HD.map(([a, b]) => HC7.findIndex(([x, y]) => x === q + a && y === r + b)));
+BR.hive = {
+  cells: HC7, next: HN, WALL: 9,
+  create(seed, level) {
+    const r = BR.rng(seed), low = level <= 4 ? 4 : level <= 12 ? 3 : level <= 26 ? 2 : 1, need = level <= 2 ? 1 : level <= 8 ? 2 : level <= 12 ? 3 : level <= 19 ? 1 : level <= 26 ? 2 : level <= 34 ? 1 : 2;
+    const walls = level <= 6 ? 0 : level <= 20 ? 1 : level <= 32 ? 2 : 3, g = Array(19).fill(0), at = r.shuffle([...Array(19).keys()].filter(i => i !== 9));
+    for (let i = 0; i < walls; i++) g[at.pop()] = 9; for (let i = 0; i < 4; i++) g[at.pop()] = low + i % 2;
+    return { seed, low, need, g };
+  },
+  start: p => ({ g: p.g.slice(), low: p.low, need: p.need, seed: p.seed, n: 0, top: p.low + 1, made: 0 }),
+  // Piece number k. Same rolls on every phone; the numbers climb as you build higher ones.
+  piece(st, k) { const r = BR.rng((st.seed ^ Math.imul(k + 1, 0x9E3779B1)) >>> 0); r(); const two = r() < .62, v = () => st.low + Math.floor(Math.pow(r(), 1.25) * (Math.min(st.top, 6) - st.low + 1)); return two ? [v(), v()] : [v()]; },
+  spot(st, pc, i, d) { if (i < 0 || st.g[i]) return null; if (pc.length === 1) return [i]; const j = HN[i][d]; return j < 0 || st.g[j] ? null : [i, j]; },
+  fits(st, pc) { return st.g.some((_, i) => HN[i].some((_, d) => BR.hive.spot(st, pc, i, d))); },
+  group(g, i) { const v = g[i], q = [i], on = new Set(q); while (q.length) for (const j of HN[q.pop()]) if (j >= 0 && g[j] === v && !on.has(j)) { on.add(j); q.push(j); } return [...on]; },
+  put(st, pc, spot) { // drops the piece and melts matches, lowest number first; returns each step for the screen to show
+    const g = st.g, out = []; spot.forEach((c, k) => { g[c] = pc[k]; });
+    for (;;) { const c = spot.filter(i => g[i] && g[i] < 7).sort((a, b) => g[a] - g[b]).find(i => BR.hive.group(g, i).length >= 3); if (c === undefined) break;
+      const from = BR.hive.group(g, c), v = g[c] + 1; from.forEach(i => { g[i] = 0; }); const step = { at: c, from, v }; if (v === 7) { st.made++; step.boom = HN[c].filter(i => i >= 0 && g[i] && g[i] !== 9); step.boom.forEach(i => { g[i] = 0; }); } else { g[c] = v; st.top = Math.max(st.top, v); } step.g = g.slice(); out.push(step); if (st.made >= st.need) break; }
+    st.n++; return out;
+  },
+  sweep(st) { const g = st.g, gone = g.map((v, i) => [v, i]).filter(([v]) => v && v !== 9).sort((a, b) => a[0] - b[0]).slice(0, 6).map(q => q[1]); gone.forEach(i => { g[i] = 0; }); return gone; }, // full board: the six lowest go
+  best(st, pc) { // a simple greedy player, used by the tests to be sure every level can be finished
+    let top = -1e9, mv; st.g.forEach((_, i) => { for (let d = 0; d < (pc.length > 1 ? 6 : 1); d++) { const s = BR.hive.spot(st, pc, i, d); if (!s) continue; const t = { ...st, g: st.g.slice() }; const steps = BR.hive.put(t, pc, s); let v = (t.made - st.made) * 500 + steps.reduce((a, q) => a + q.v * 4, 0) + t.g.filter(x => !x).length * 5; t.g.forEach((x, a) => { if (x && x !== 9) HN[a].forEach(b => { if (b >= 0 && t.g[b] !== 9 && t.g[b]) v += t.g[b] === x ? 4 : Math.abs(t.g[b] - x) === 1 ? 1 : -.5; }); }); if (v > top) { top = v; mv = [s, i, d]; } } }); return mv;
+  },
+};
 })();

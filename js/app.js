@@ -42,7 +42,7 @@ let trayAt = 0, prefer = null; // prefer: the game picked for a duel
 function home() {
   const el = screen('home'); quit = null; prefer = null;
   const top = h('div', 'hero'), kase = btn('', 'case', () => { trayAt++; fill(); sfx('place'); }), lid = h('div', 'lid'), tray = h('div', 'mtray'); kase.setAttribute('aria-label', 'Shuffle the marbles');
-  lid.append(h('h1', '', 'Brain Rush'), h('p', '', 'Nineteen puzzles. Fastest brain wins.')); kase.append(lid, h('div', 'hinge'), tray);
+  lid.append(h('h1', '', 'Brain Rush'), h('p', '', 'Twenty puzzles. Fastest brain wins.')); kase.append(lid, h('div', 'hinge'), tray);
   const fill = () => { const s = BR.banks.marble[(trayAt * 7 + 3) % BR.banks.marble.length]; tray.textContent = ''; [...s].forEach((c, i) => { const d = h('div', 'mcell'), b = h('i', 'bead'); b.style.setProperty('--c', BR.marbleColors[c]); b.style.animationDelay = (i % 11 + (i / 11 | 0)) * 18 + 'ms'; d.append(b); tray.append(d); }); }; fill();
   top.append(kase); el.append(top);
   const duel = h('section', 'jcard'), dg = BR.game('stack'), art = h('div', 'jart'), db = h('div', 'jgo'); art.innerHTML = dg.icon; const dt = h('div'); dt.append(h('h2', '', 'Jelly Stack duel'), h('p', '', 'Two tanks, side by side. Pop rows, send goo, free your stars first.'));
