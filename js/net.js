@@ -85,11 +85,12 @@ BR.net = {
   },
   // The computer player sits in a pretend room, so versus-computer runs the same match code as online.
   bot(skill) {
-    const subs = new Set(), a = { id: 'me', me: true, s: {} }, b = { id: 'bot', me: false, s: { name: { 0: 'Easy computer', 1: 'Computer', 2: 'Expert computer' }[skill] } }; let tm;
+    const subs = new Set(), a = { id: 'me', me: true, s: {} }, b = { id: 'bot', me: false, s: { name: { 0: 'Easy computer', 1: 'Computer', 2: 'Expert computer' }[skill] } }; let tm, halt;
+    const quiet = () => { clearInterval(tm); halt?.(); halt = null; };
     const set = (o, p) => { for (const k in p) if (p[k] === null) delete o.s[k]; else o.s[k] = p[k]; subs.forEach(f => f()); };
-    return { me: 'me', local: true, set: p => set(a, p), peers: () => [a, b], on: f => subs.add(f), close: () => clearInterval(tm), stop: () => clearInterval(tm),
+    return { me: 'me', local: true, set: p => set(a, p), peers: () => [a, b], on: f => subs.add(f), close: quiet, stop: quiet,
       play(k, game, level, puzzle) {
-        clearInterval(tm); const t0 = performance.now(), need = game.par(level) * [1.9, 1.15, 0.65][skill] * (0.8 + Math.random() * 0.45) * 1000, goal = Math.round((puzzle.target || 0) * [0.55, 1, 1.45][skill] * (0.8 + Math.random() * 0.4));
+        quiet(); if (game.bot) { halt = game.bot(puzzle, skill, r => set(b, { r: { k, ...r } }), () => a.s.r?.k === k ? +a.s.r.a?.bot || 0 : 0); return; } const t0 = performance.now(), need = game.par(level) * [1.9, 1.15, 0.65][skill] * (0.8 + Math.random() * 0.45) * 1000, goal = Math.round((puzzle.target || 0) * [0.55, 1, 1.45][skill] * (0.8 + Math.random() * 0.4));
         set(b, { r: { k, p: 0, s: 0 } });
         tm = setInterval(() => {
           const t = performance.now() - t0, q = Math.min(1, t / need), p = Math.floor(q * 8) / 8;
@@ -101,6 +102,7 @@ BR.net = {
 };
 // Who won? Runs on the host. rs: [{ id, r }] for this round. Returns undefined while undecided, null for a draw, else an id.
 BR.judge = (game, rs, sinceFirst) => {
+  if (game.duel && rs.length > 1) { const up = rs.filter(x => !x.r?.out); if (up.length === 1 && up[0].r?.t == null) return up[0].id; } // last one standing
   const fin = rs.filter(x => x.r?.t != null), done = rs.every(x => x.r && (x.r.t != null || x.r.out));
   if (!fin.length) return done ? null : undefined;
   if (!done && sinceFirst < (game.timed ? 5000 : 1000)) return undefined;

@@ -1,6 +1,6 @@
 // node tools/test.js : every game at every level must be buildable, solvable, and identical on two phones.
 globalThis.location = globalThis.location || { protocol: 'http:', search: '' }; // net.js reads it
-require('../js/logic.js'); require('../js/banks.js'); require('../js/net.js'); const BR = globalThis.BR, assert = require('assert');
+require('../js/logic.js'); require('../js/banks.js'); require('../js/net.js'); require('../js/stack.js'); const BR = globalThis.BR, assert = require('assert');
 let n = 0, multi = 0, cages = 0, slow = 0;
 for (let l = 1; l <= 40; l++) for (let k = 0; k < 6; k++) {
   const seed = (l * 7919 + k * 104729) >>> 0;
@@ -31,4 +31,11 @@ assert.deepEqual(BR.guess.mark('allee', 'apple'), [2, 1, 0, 0, 2]);
 const J = BR.judge, race = {}, timed = { timed: 75 };
 assert.equal(J(race, [{ id: 'a', r: { t: 900 } }, { id: 'b', r: null }], 200), undefined); assert.equal(J(race, [{ id: 'a', r: { t: 900 } }, { id: 'b', r: { t: 800 } }], 200), 'b');
 assert.equal(J(race, [{ id: 'a', r: { out: true } }, { id: 'b', r: { out: true } }], 0), null); assert.equal(J(timed, [{ id: 'a', r: { t: 1, s: 4 } }, { id: 'b', r: { t: 1, s: 9 } }], 0), 'b');
+// Jelly Stack: same tank on both phones, the computer can finish it, and a rival's view survives the trip
+{ const S = BR.stack; let won = 0, runs = 0, chains = 0;
+  for (let l = 1; l <= 40; l += 3) for (let k = 0; k < 3; k++) { const seed = l * 77 + k, p = S.create(seed, l); assert.deepEqual(p, S.create(seed, l)); n++;
+    const go = (x = 0) => { const r = BR.rng(seed + x); let c = 0; const t = new S.Tank(p, (e, d) => { if (e === 'pop' && d.wave > 1) c++; }, p.solo), d = S.driver(t, S.PACE[2], r); while (t.time < 4e5 && t.phase !== 'won' && t.phase !== 'out') { d(20); t.tick(20); for (const i in t.g) if (t.g[i]) { const m = t.g[i].m; assert((!(m & 2) || t.g[+i + 1]?.m & 8) && (!(m & 4) || t.g[+i + 8]?.m & 1), 'jelly joined to nothing'); } } return [t.phase, t.time, t.stars, c, t]; };
+    const a = go(), b = go(); assert.deepEqual(a.slice(0, 4), b.slice(0, 4)); runs++; chains += a[3]; if (Array.from({ length: 24 }, (_, x) => x).some(x => (x ? go(x) : a)[0] === 'won')) won++; const v = a[4].view(), r = S.readView(JSON.parse(JSON.stringify(v))); for (let i = 24; i < 136; i++) assert.equal(r.g[i]?.k, a[4].g[i]?.k); assert(JSON.stringify(v).length < 600); }
+  assert(won === runs, 'levels nobody could finish: ' + won + '/' + runs); assert(chains > 5); assert.equal(S.readView({ b: 'x' }), null); assert(S.readView({ b: '..'.repeat(112), c: [99, 9, 9, 9] }).cur === null);
+  const D = { duel: true }; assert.equal(BR.judge(D, [{ id: 'a', r: { out: true } }, { id: 'b', r: { p: 0 } }], 0), 'b'); assert.equal(BR.judge(D, [{ id: 'a', r: { p: 0 } }, { id: 'b', r: null }], 0), undefined); }
 console.log(`${n} puzzles checked. Slowest to build: ${slow.toFixed(0)} ms. Cage grids with more than one answer: ${multi} of ${cages}.`);

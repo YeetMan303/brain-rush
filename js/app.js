@@ -8,6 +8,7 @@ const total = () => Object.values(S.stars).reduce((a, g) => a + Object.values(g)
 
 /* sound */
 let ac; const tone = (f, t, d, type = 'triangle', v = .12) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(v, ac.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + t + d); o.connect(g).connect(ac.destination); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + d); };
+BR.audio = () => { if (!S.sound) return null; try { ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume(); return ac; } catch { return null; } };
 const SFX = { tick: [[620, 0, .05]], place: [[330, 0, .08], [500, .04, .08]], good: [[660, 0, .1], [880, .07, .14]], bad: [[200, 0, .16, 'square', .05]], snip: [[1200, 0, .04], [700, .03, .06]], beep: [[440, 0, .1]], go: [[880, 0, .25]], win: [[523, 0, .14], [659, .1, .14], [784, .2, .14], [1047, .3, .35]], lose: [[392, 0, .2], [294, .18, .35]] };
 const sfx = n => { if (!S.sound) return; try { ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume(); SFX[n].forEach(a => tone(...a)); if (n === 'win' || n === 'bad') navigator.vibrate?.(n === 'win' ? [40, 40, 80] : 30); } catch {} };
 
@@ -23,26 +24,29 @@ const unsheet = () => document.querySelector('.sheet')?.remove();
 const confetti = () => { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; const box = h('div', 'pop'), cs = Object.values(BR.marbleColors); for (let i = 0; i < 34; i++) { const b = h('i', 'bead'); b.style.cssText = `--c:${cs[i % cs.length]};left:${Math.random() * 100}%;animation-delay:${Math.random() * .5}s;animation-duration:${1.3 + Math.random()}s`; box.append(b); } document.body.append(box); setTimeout(() => box.remove(), 3200); };
 
 /* one round of any game: countdown, clock, puzzle. Everything else is built from this. */
-function round(el, { game, seed, level, solo, note, onProgress, onEnd }) {
+function round(el, { game, seed, level, solo, note, link, onProgress, onEnd }) {
   let stop = false, clean, t0, raf, bg, n = 3, tm, score = 0, prog = 0, puzzle = game.create(seed, level);
   const time = h('output', 'clock', game.timed ? clock(game.timed * 1000) : '0.0s'), stage = h('div', 'stage'), cd = h('div', 'count');
   el.append(stage); stage.append(cd); cd.append(h('p', '', game.how), h('strong', '', '3')); if (note) cd.prepend(h('h2', '', note));
   const end = r => { if (stop) return; stop = true; cancelAnimationFrame(raf); clearInterval(bg); const t = Math.round(performance.now() - t0); time.textContent = game.timed ? 'Time!' : clock(t); stage.classList.add('done'); onEnd({ t: game.timed ? game.timed * 1000 : t, s: score, p: prog, puzzle, ...r }); };
   const tick = () => { const t = performance.now() - t0; time.textContent = game.timed ? clock(game.timed * 1000 - t) : clock(t); if (game.timed && t >= game.timed * 1000) return end({ ok: true }); raf = requestAnimationFrame(tick); };
-  const go = () => { sfx('go'); cd.remove(); t0 = performance.now(); const tell = () => onProgress?.({ p: prog, s: score }); clean = game.mount(stage, puzzle, { level, solo, sfx, progress: p => { if (!stop && p !== prog) { prog = p; tell(); } }, score: s => { if (!stop) { score = s; tell(); } }, win: () => { prog = 1; end({ ok: true }); }, fail: why => end({ ok: false, why }) }); tick(); if (game.timed) bg = setInterval(() => !stop && performance.now() - t0 >= game.timed * 1000 && end({ ok: true }), 500); };
+  const go = () => { sfx('go'); cd.remove(); t0 = performance.now(); const tell = () => onProgress?.({ p: prog, s: score }); clean = game.mount(stage, puzzle, { level, solo, sfx, link, progress: p => { if (!stop && p !== prog) { prog = p; tell(); } }, score: s => { if (!stop) { score = s; tell(); } }, win: () => { prog = 1; end({ ok: true }); }, fail: why => end({ ok: false, why }) }); tick(); if (game.timed) bg = setInterval(() => !stop && performance.now() - t0 >= game.timed * 1000 && end({ ok: true }), 500); };
   const count = () => { if (n === 0) return go(); cd.querySelector('strong').textContent = n--; sfx('beep'); tm = setTimeout(count, 800); };
   count();
   return { time, puzzle, giveUp: () => t0 && end({ ok: false, why: 'You gave up this one' }), stop() { stop = true; clearTimeout(tm); clearInterval(bg); cancelAnimationFrame(raf); clean?.(); } };
 }
 
 /* home */
-let trayAt = 0;
+let trayAt = 0, prefer = null; // prefer: the game picked for a duel
+
 function home() {
-  const el = screen('home'); quit = null;
+  const el = screen('home'); quit = null; prefer = null;
   const top = h('div', 'hero'), kase = btn('', 'case', () => { trayAt++; fill(); sfx('place'); }), lid = h('div', 'lid'), tray = h('div', 'mtray'); kase.setAttribute('aria-label', 'Shuffle the marbles');
-  lid.append(h('h1', '', 'Brain Rush'), h('p', '', 'Twelve puzzles. Fastest brain wins.')); kase.append(lid, h('div', 'hinge'), tray);
+  lid.append(h('h1', '', 'Brain Rush'), h('p', '', 'Thirteen puzzles. Fastest brain wins.')); kase.append(lid, h('div', 'hinge'), tray);
   const fill = () => { const s = BR.banks.marble[(trayAt * 7 + 3) % BR.banks.marble.length]; tray.textContent = ''; [...s].forEach((c, i) => { const d = h('div', 'mcell'), b = h('i', 'bead'); b.style.setProperty('--c', BR.marbleColors[c]); b.style.animationDelay = (i % 11 + (i / 11 | 0)) * 18 + 'ms'; d.append(b); tray.append(d); }); }; fill();
   top.append(kase); el.append(top);
+  const duel = h('section', 'jcard'), dg = BR.game('stack'), art = h('div', 'jart'), db = h('div', 'jgo'); art.innerHTML = dg.icon; const dt = h('div'); dt.append(h('h2', '', 'Jelly Stack duel'), h('p', '', 'Two tanks, side by side. Pop rows, send goo, free your stars first.'));
+  db.append(...[['Online', () => online()], ['Same screen', () => setup('pass')], ['Computer', () => setup('bot')]].map(([a, f], i) => btn(a, 'b' + (i ? '' : ' main'), () => { prefer = 'stack'; f(); }))); duel.append(art, dt, db); el.append(duel);
   const vs = h('section', 'vs'); vs.append(h('h2', '', 'Race someone'));
   const row = h('div', 'vsrow'); row.append(...[['Play online', 'Phone against phone', 'online'], ['Same phone', 'Take turns, best time wins', 'pass'], ['Versus computer', 'Three skill levels', 'bot']].map(([a, b, m]) => { const x = btn('', 'mode ' + m, () => m === 'online' ? online() : setup(m)); x.append(h('b', '', a), h('span', '', b)); return x; })); vs.append(row); el.append(vs);
   const gs = h('section', 'games'), t = h('div', 'ghead'), sc = h('span', 'total', `${total()}`); sc.prepend(svg(star(true))); t.append(h('h2', '', 'Play the levels'), sc);
@@ -75,7 +79,7 @@ function solo(g, l, tryNo = 0) {
 /* choosing a match */
 const DIFF = [['Easy', 3], ['Medium', 12], ['Hard', 25]];
 const pickMatch = (el, extra = []) => {
-  const c = { gs: new Set(BR.games.map(g => g.id)), d: 0, n: 3 };
+  const c = { gs: new Set(prefer ? [prefer] : BR.games.map(g => g.id)), d: 0, n: 3 };
   const chips = (label, opts, get, set) => { const f = h('fieldset'); f.append(h('legend', '', label)); const d = h('div', 'chips'), bs = opts.map(([t, v]) => { const b = btn(t, 'chip', () => { set(v); paint(); }); d.append(b); return [b, v]; }), paint = () => bs.forEach(([b, v]) => { b.classList.toggle('on', get(v)); b.setAttribute('aria-pressed', get(v)); }); paint(); f.append(d); return f; };
   extra.forEach(x => el.append(chips(...x)));
   el.append(chips('Difficulty', DIFF.map((d, i) => [d[0], i]), v => c.d === v, v => c.d = v), chips('Rounds', [['1', 1], ['3', 3], ['5', 5], ['7', 7]], v => c.n === v, v => c.n = v),
@@ -107,10 +111,14 @@ function pass(m, names) {
     const result = () => {
       const w = BR.judge(g, [0, 1].map(i => ({ id: i, r: got[i].ok ? { t: got[i].t, s: got[i].s } : { out: true } })), 1e9); if (w != null) wins[w]++;
       const last = ++n === m.gs.length, champ = wins[0] === wins[1] ? null : wins[0] > wins[1] ? 0 : 1; if (last ? champ !== null : w != null) confetti();
-      const rows = h('div', 'scores'); [0, 1].forEach(i => rows.append(line(names[i], got[i].ok ? g.timed ? `${got[i].s} points` : clock(got[i].t) : 'Not solved', wins[i], i === w)));
+      const rows = h('div', 'scores'); [0, 1].forEach(i => rows.append(line(names[i], got[i].ok ? g.timed ? `${got[i].s} points` : clock(got[i].t) : g.duel ? 'Beaten' : 'Not solved', wins[i], i === w)));
       sheet(h('h2', '', last ? champ === null ? 'The match is a draw' : `${names[champ]} wins the match!` : w == null ? 'Nobody takes this round' : `${names[w]} takes the round!`), rows, btn(last ? 'Rematch' : 'Next round', 'b main', () => { unsheet(); last ? pass({ ...m, seed: rnd() }, names) : next(); }), btn('Home', 'b', home));
     };
-    turn(0);
+    if (!g.mountTwo) return turn(0);
+    const el = screen('play', 'g-' + g.id + ' hand two'); el.style.setProperty('--g', g.color); let r, won = 0; const top = head(g.name, home), ready = h('div', 'ready'), big = el.clientWidth >= 600; el.append(top, ready);
+    ready.append(h('h2', '', `Round ${n + 1} of ${m.gs.length}`), h('p', '', big ? `${names[0]}: A and D move, W turns, S drops. ${names[1]}: use the arrow keys.` : `Put the phone flat between you. ${names[0]} plays this end, ${names[1]} plays the far end.`), btn('We’re ready', 'b main big', () => { ready.remove(); app.classList.remove('hand');
+      r = round(el, { game: { ...g, mount: (s, p, api) => g.mountTwo(s, p, { ...api, names, finish: w => { won = w; api.win(); } }) }, seed: m.seed + n * 7919 >>> 0, level: m.lvl, onEnd: x => { got[won] = x; got[1 - won] = { ok: false }; sfx('win'); setTimeout(() => leave && el.contains(top) && result(), 1300); } }); top.append(r.time); }));
+    leave = () => { r?.stop(); unsheet(); };
   };
   next();
 }
@@ -160,18 +168,19 @@ function match(conn, code, host = true) {
   const bye = m => { if (!alive) return; alive = false; clearInterval(iv); conn.close(); quit = null; m && code ? online(m) : home(); };
   const begin = (m, k) => {
     const g = BR.game(m.gs[m.n]); if (!g) return; key = k; first = 0; nextAt = 0; conn.stop?.(); const el = screen('play', 'g-' + g.id + ' versus'); el.style.setProperty('--g', g.color);
-    const top = head(g.name, () => bye()); bars = h('div', 'bars'); el.append(top, bars); let last = 0, tm, r = { k, p: 0, s: 0 }; conn.set({ r });
+    const top = head(g.name, () => bye()); bars = h('div', 'bars'); el.append(top, bars); let last = 0, tm, r = { k, p: 0, s: 0 }; const wait = g.duel ? 110 : 200; conn.set({ r });
     const push = () => { last = Date.now(); tm = null; conn.set({ r: { ...r } }); };
+    const soon = () => { if (!tm) tm = setTimeout(push, Math.max(0, wait - (Date.now() - last))); };
     const q = btn('Give up this round', 'b quit', () => cur.giveUp());
-    cur = round(el, { game: g, seed: (m.seed + m.n * 7919) >>> 0, level: m.lvl, note: `Round ${m.n + 1} of ${m.gs.length}`, onProgress: x => { r.p = Math.round(x.p * 100) / 100; r.s = x.s; if (!tm) tm = setTimeout(push, Math.max(0, 200 - (Date.now() - last))); }, onEnd: x => { clearTimeout(tm); q.remove(); r = { k, p: x.ok ? 1 : r.p, s: x.s, ...(x.ok ? { t: x.t } : { out: true }) }; push(); if (!x.ok) el.append(h('p', 'info', `${x.why}. Waiting for the others…`)); } });
+    cur = round(el, { game: g, seed: (m.seed + m.n * 7919) >>> 0, level: m.lvl, note: `Round ${m.n + 1} of ${m.gs.length}`, onProgress: x => { r.p = Math.round(x.p * 100) / 100; r.s = x.s; soon(); }, link: { rivals: () => conn.peers().filter(p => !p.me).map(p => { const q = p.s.r?.k === k ? p.s.r : {}; return { id: p.id, name: nm(p), v: q.v, hits: Math.max(0, Math.min(999, Math.floor(+q.a?.[conn.me] || 0))), out: !!q.out }; }), send: x => { Object.assign(r, x); soon(); } }, onEnd: x => { clearTimeout(tm); q.remove(); r = { k, ...(r.v && { v: r.v, a: r.a }), p: x.ok ? 1 : r.p, s: x.s, ...(x.ok ? { t: x.t } : { out: true }) }; push(); if (!x.ok) el.append(h('p', 'info', `${x.why}. Waiting for the others…`)); } });
     top.append(cur.time); el.append(q); const mine = cur; leave = () => { clearTimeout(tm); mine.stop(); }; if (conn.play) setTimeout(() => alive && key === k && conn.play(k, g, m.lvl, mine.puzzle), 2400);
   };
   const show = m => {
     ended = key; cur?.stop(); conn.stop?.(); const ps = conn.peers(), g = BR.game(m.gs[m.n]), w = ps.find(p => p.id === m.end.w), mine = w?.me, rows = h('div', 'scores');
-    ps.slice().sort((a, b) => (m.wins[b.id] || 0) - (m.wins[a.id] || 0)).forEach(p => { const r = p.s.r?.k === key ? p.s.r : {}; rows.append(line(nm(p), g.timed ? `${+r.s || 0} points` : r.t != null ? clock(+r.t) : `${Math.round((+r.p || 0) * 100)}% done`, m.wins[p.id] || 0, p.id === m.end.w)); });
+    ps.slice().sort((a, b) => (m.wins[b.id] || 0) - (m.wins[a.id] || 0)).forEach(p => { const r = p.s.r?.k === key ? p.s.r : {}; rows.append(line(nm(p), g.timed ? `${+r.s || 0} points` : r.t != null ? clock(+r.t) : g.duel && r.out ? 'Stacked over' : `${Math.round((+r.p || 0) * 100)}% done`, m.wins[p.id] || 0, p.id === m.end.w)); });
     const best = Math.max(0, ...ps.map(p => m.wins[p.id] || 0)), tops = ps.filter(p => (m.wins[p.id] || 0) === best), champ = best && tops.length === 1 ? tops[0] : null, good = m.over ? champ?.me : mine;
     sfx(good ? 'win' : 'lose'); if (good) confetti();
-    const kids = [h('h2', '', m.over ? champ ? champ.me ? 'You win the match!' : `${nm(champ)} wins the match` : 'The match is a draw' : w ? mine ? 'You take the round!' : `${nm(w)} was faster`.replace('was faster', g.timed ? 'scored more' : 'was faster') : 'Nobody takes this round'), rows];
+    const kids = [h('h2', '', m.over ? champ ? champ.me ? 'You win the match!' : `${nm(champ)} wins the match` : 'The match is a draw' : w ? mine ? 'You take the round!' : `${nm(w)} ${g.duel ? 'takes the round' : g.timed ? 'scored more' : 'was faster'}` : 'Nobody takes this round'), rows];
     if (m.over) { if (host) kids.push(btn('Rematch', 'b main', () => { const { end, over, ...o } = m; conn.set({ m: { ...o, id: rnd().toString(36), seed: rnd(), n: 0, wins: {} } }); })); else kids.push(h('p', 'small', 'The host can start a rematch.')); kids.push(btn('Leave', 'b', () => bye())); } else kids.push(h('p', 'small', 'Next round in a moment…'));
     sheet(...kids);
   };
