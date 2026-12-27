@@ -12,6 +12,14 @@ BR.audio = () => { if (!S.sound) return null; try { ac = ac || new AudioContext(
 const SFX = { tick: [[620, 0, .05]], place: [[330, 0, .08], [500, .04, .08]], good: [[660, 0, .1], [880, .07, .14]], bad: [[200, 0, .16, 'square', .05]], snip: [[1200, 0, .04], [700, .03, .06]], beep: [[440, 0, .1]], go: [[880, 0, .25]], win: [[523, 0, .14], [659, .1, .14], [784, .2, .14], [1047, .3, .35]], lose: [[392, 0, .2], [294, .18, .35]] };
 const sfx = n => { if (!S.sound) return; try { ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume(); SFX[n].forEach(a => tone(...a)); if (n === 'win' || n === 'bad') navigator.vibrate?.(n === 'win' ? [40, 40, 80] : 30); } catch {} };
 
+/* background music: two songs, one after the other, everywhere in the game. Phones only allow it after a first touch. */
+const SONGS = ['music/puzzle-1.mp3', 'music/puzzle-2.mp3']; let song = null, at = Math.random() * 2 | 0;
+S.music = S.music ?? S.sound;
+const playMusic = () => { if (!S.music || document.hidden) return song?.pause(); if (!song) { song = new Audio(); song.volume = .32; song.onended = () => { song.src = SONGS[at = (at + 1) % SONGS.length]; song.play().catch(() => {}); }; song.src = SONGS[at]; } if (song.paused) song.play().catch(() => {}); };
+for (const e of ['pointerup', 'keydown']) addEventListener(e, () => { if (S.music && (!song || song.paused)) playMusic(); }, true);
+document.addEventListener('visibilitychange', () => { if (song) playMusic(); });
+BR.music = { rate(v) { if (song) song.playbackRate = v; }, get el() { return song; } };
+
 /* screens: leave() tears down the current one, and the phone's Back button returns home */
 let leave = null, quit = null;
 const screen = (name, cls = '') => { leave?.(); leave = null; app.textContent = ''; app.className = name + ' ' + cls; app.style.removeProperty('--g'); document.querySelector('.sheet')?.remove(); if (name === 'home') { if (location.hash) history.replaceState(null, '', location.pathname + location.search); } else if (location.hash !== '#' + name) location.hash = name; scrollTo(0, 0); return app; };
@@ -25,15 +33,16 @@ const confetti = () => { if (matchMedia('(prefers-reduced-motion: reduce)').matc
 
 /* one round of any game: countdown, clock, puzzle. Everything else is built from this. */
 function round(el, { game, seed, level, solo, note, link, onProgress, onEnd }) {
-  let stop = false, clean, t0, raf, bg, n = 3, tm, score = 0, prog = 0, puzzle = game.create(seed, level);
+  let stop = false, hinter, clean, t0, raf, bg, n = 3, tm, score = 0, prog = 0, puzzle = game.create(seed, level);
   const time = h('output', 'clock', game.timed ? clock(game.timed * 1000) : '0.0s'), stage = h('div', 'stage'), cd = h('div', 'count');
   el.append(stage); stage.append(cd); cd.append(h('p', '', game.how), h('strong', '', '3')); if (note) cd.prepend(h('h2', '', note));
   const end = r => { if (stop) return; stop = true; cancelAnimationFrame(raf); clearInterval(bg); const t = Math.round(performance.now() - t0); time.textContent = game.timed ? 'Time!' : clock(t); stage.classList.add('done'); onEnd({ t: game.timed ? game.timed * 1000 : t, s: score, p: prog, puzzle, ...r }); };
   const tick = () => { const t = performance.now() - t0; time.textContent = game.timed ? clock(game.timed * 1000 - t) : clock(t); if (game.timed && t >= game.timed * 1000) return end({ ok: true }); raf = requestAnimationFrame(tick); };
-  const go = () => { sfx('go'); cd.remove(); t0 = performance.now(); const tell = () => onProgress?.({ p: prog, s: score }); clean = game.mount(stage, puzzle, { level, solo, sfx, link, progress: p => { if (!stop && p !== prog) { prog = p; tell(); } }, score: s => { if (!stop) { score = s; tell(); } }, win: () => { prog = 1; end({ ok: true }); }, fail: why => end({ ok: false, why }) }); tick(); if (game.timed) bg = setInterval(() => !stop && performance.now() - t0 >= game.timed * 1000 && end({ ok: true }), 500); };
+  const go = () => { sfx('go'); cd.remove(); t0 = performance.now(); const tell = () => onProgress?.({ p: prog, s: score }); clean = game.mount(stage, puzzle, { level, solo, sfx, link, hint: f => { hinter = f; }, progress: p => { if (!stop && p !== prog) { prog = p; tell(); } }, score: s => { if (!stop) { score = s; tell(); } }, win: () => { prog = 1; end({ ok: true }); }, fail: why => end({ ok: false, why }) }); tick(); if (game.timed) bg = setInterval(() => !stop && performance.now() - t0 >= game.timed * 1000 && end({ ok: true }), 500); };
   const count = () => { if (n === 0) return go(); cd.querySelector('strong').textContent = n--; sfx('beep'); tm = setTimeout(count, 800); };
   count();
-  return { time, puzzle, giveUp: () => t0 && end({ ok: false, why: 'You gave up this one' }), stop() { stop = true; clearTimeout(tm); clearInterval(bg); cancelAnimationFrame(raf); clean?.(); } };
+  return { time, puzzle, hint() { // costs time, but only when there is something to show
+    if (stop || !t0 || !hinter) return ''; const cost = game.timed ? 5000 : 10000; if (game.timed && performance.now() - t0 > game.timed * 1000 - cost - 1000) return 'Too late for a hint. Keep going!'; t0 -= cost; const say = hinter(); if (!say) t0 += cost; return say || ''; }, giveUp: () => t0 && end({ ok: false, why: 'You gave up this one' }), stop() { stop = true; clearTimeout(tm); clearInterval(bg); cancelAnimationFrame(raf); clean?.(); } };
 }
 
 /* home */
@@ -52,7 +61,8 @@ function home() {
   const gs = h('section', 'games'), t = h('div', 'ghead'), sc = h('span', 'total', `${total()}`); sc.prepend(svg(star(true))); t.append(h('h2', '', 'Play the levels'), sc);
   const grid = h('div', 'ggames'); BR.games.forEach(g => { const b = btn('', 'game', () => levels(g)), st = S.stars[g.id] || {}, i = h('div', 'gicon'); b.style.setProperty('--g', g.color); i.innerHTML = g.icon; const w = h('div'); w.append(h('b', '', g.name), h('span', '', g.tag), h('em', '', `Level ${Math.min(LEVELS, Object.keys(st).length + 1)}`)); b.append(i, w); grid.append(b); });
   const snd = btn(`Sound: ${S.sound ? 'on' : 'off'}`, 'b', () => { S.sound = !S.sound; save(); snd.textContent = `Sound: ${S.sound ? 'on' : 'off'}`; sfx('good'); });
-  gs.append(t, grid, snd); el.append(gs);
+  const mus = btn(`Music: ${S.music ? 'on' : 'off'}`, 'b', () => { S.music = !S.music; save(); mus.textContent = `Music: ${S.music ? 'on' : 'off'}`; playMusic(); }), both = h('div', 'bar'); both.append(mus, snd);
+  gs.append(t, grid, both); el.append(gs);
 }
 
 /* solo levels */
@@ -73,7 +83,9 @@ function solo(g, l, tryNo = 0) {
       if (x.puzzle.common) { const miss = x.puzzle.common.filter(w => ![...document.querySelectorAll('.wlist span')].some(s => s.textContent === w)).sort((a, b) => b.length - a.length).slice(0, 8); if (miss.length) kids.push(h('p', 'small', 'You could also have made: ' + miss.join(', '))); }
       kids.push(more ? btn('Next level', 'b main', () => solo(g, l + 1)) : btn(ok ? 'All levels' : 'Try again', 'b main', () => ok ? levels(g) : solo(g, l)), btn(ok ? 'Play it again' : 'All levels', 'b', () => ok ? solo(g, l) : levels(g))); sheet(...kids); }, ok ? 900 : 500);
   } });
-  top.append(r.time); leave = () => { r.stop(); unsheet(); };
+  const bulb = btn('', 'hintb', () => { const t = r.hint(); if (t) { sfx('tick'); tell(t); } }); bulb.setAttribute('aria-label', `Hint, costs ${g.timed ? 5 : 10} seconds`); bulb.append(svg('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-4 12.700V17h8v-2.300A7 7 0 0 0 12 2z" fill="#ffd21f" stroke="#16181c" stroke-width="1.800"/><path d="M9 20h6M10.500 22.500h3" stroke="#16181c" stroke-width="2" stroke-linecap="round"/></svg>'), h('small', '', g.timed ? '−5 s' : '+10 s'));
+  let bye; const tell = t => { top.querySelector('.hintsay')?.remove(); clearTimeout(bye); const s = h('p', 'hintsay', t); s.setAttribute('role', 'status'); top.append(s); bye = setTimeout(() => s.remove(), 7000); };
+  top.append(bulb, r.time); leave = () => { r.stop(); unsheet(); };
 }
 
 /* choosing a match */

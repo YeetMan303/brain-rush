@@ -1,8 +1,8 @@
 // Serves the game and runs its rooms. No packages needed: node server/server.js  (PORT to change the port)
 const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), crypto = require('crypto');
 const ROOT = path.join(__dirname, '..'), PORT = +process.env.PORT || 7780, MAX = 6, LIMIT = 8192;
-const OPEN = /^\/(index\.html|style\.css|sw\.js|manifest\.webmanifest|js\/[\w.-]+\.js|icons\/[\w-]+\.(svg|png))$/; // only the game's own files
-const TYPE = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const OPEN = /^\/(index\.html|style\.css|sw\.js|manifest\.webmanifest|js\/[\w.-]+\.js|icons\/[\w-]+\.(svg|png)|music\/[\w-]+\.mp3)$/; // only the game's own files
+const TYPE = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.mp3': 'audio/mpeg', '.webmanifest': 'application/manifest+json' };
 const rooms = new Map(); // code -> Map(id -> { id, sock, s, gone })
 
 const server = http.createServer((q, r) => {

@@ -2,6 +2,7 @@
 // api: progress(0..1), win(), fail(message), score(n), sfx(name), solo
 (() => {
 const BR = globalThis.BR;
+const glow = (...els) => { document.querySelectorAll('.hintglow').forEach(e => e.classList.remove('hintglow')); clearTimeout(glow.t); els.flat().forEach(e => e?.classList.add('hintglow')); glow.t = setTimeout(() => document.querySelectorAll('.hintglow').forEach(e => e.classList.remove('hintglow')), 6000); };
 const h = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt !== undefined) e.textContent = txt; return e; };
 const btn = (txt, cls, fn) => { const b = h('button', cls, txt); b.type = 'button'; b.onclick = fn; return b; };
 const svg = s => { const t = document.createElement('div'); t.innerHTML = s; return t.firstElementChild; };
@@ -70,6 +71,10 @@ const marble = {
     });
     const turn = f => () => { if (!sel) sel = pcs.find(x => !x.at); if (sel && !sel.at) { sel.cells = f(sel.cells); api.sfx('tick'); paint(); } };
     bar.append(btn('Turn', 'b', turn(rot)), btn('Flip', 'b', turn(flip)), btn('Clear', 'b', () => { pcs.forEach(x => x.at && lift(x)); paint(); }));
+    api.hint(() => {
+      if (ghost || g.every(Boolean)) return ''; const home = id => [...p.solution].flatMap((c, i) => c === id ? [i] : []), bad = pcs.filter(x => !x.at || home(x.id).some(i => g[i] !== x.id)), pc = bad.find(x => !x.at && home(x.id).every(i => !g[i])) || bad[0]; if (!pc) return '';
+      const t = home(pc.id); if (pc.at) lift(pc); t.forEach(i => { if (g[i]) lift(pcs.find(x => x.id === g[i])); }); t.forEach(i => { g[i] = pc.id; }); pc.cells = norm(t.map(i => [i % W, i / W | 0])); pc.at = t; if (sel === pc) sel = null; paint(); glow(t.map(i => cells[i])); if (g.every(Boolean)) api.win(); return 'This piece goes here.';
+    });
     pcs.forEach(x => tray.append(x.el)); el.append(board, bar, tray); paint();
     return () => ghost && ghost.remove();
   },
@@ -94,7 +99,7 @@ const cars = {
     const exit = h('div', 'exit', 'Exit'); exit.style.top = p.cars[xi].y / 6 * 100 + '%'; lot.append(exit);
     const els = p.cars.map((c, i) => { const d = h('div', 'car'); d.append(svg(carArt(i === xi ? '#e0242b' : carCol[i % carCol.length], c.v, c.len, i === xi))); d.style.width = (c.v ? 1 : c.len) / 6 * 100 + '%'; d.style.height = (c.v ? c.len : 1) / 6 * 100 + '%'; lot.append(d); return d; });
     const put = (i, t) => { const c = p.cars[i]; els[i].style.left = (c.v ? c.x : t) / 6 * 100 + '%'; els[i].style.top = (c.v ? t : c.y) / 6 * 100 + '%'; };
-    const paint = () => { pos.forEach((t, i) => put(i, t)); info.textContent = `Moves: ${hist.length}  ·  Best possible: ${p.best}`; api.progress(Math.min(0.95, hist.length / (p.best * 1.6))); };
+    const paint = () => { lot.querySelector('.cargoal')?.remove(); pos.forEach((t, i) => put(i, t)); info.textContent = `Moves: ${hist.length}  ·  Best possible: ${p.best}`; api.progress(Math.min(0.95, hist.length / (p.best * 1.6))); };
     const room = i => { const c = p.cars[i], occ = new Set(); p.cars.forEach((o, j) => { if (j !== i) for (let k = 0; k < o.len; k++) occ.add(o.v ? (pos[j] + k) * 6 + o.x : o.y * 6 + pos[j] + k); }); const f = t => occ.has(c.v ? t * 6 + c.x : c.y * 6 + t); let a = pos[i], b = pos[i]; while (a > 0 && !f(a - 1)) a--; while (b + c.len < 6 && !f(b + c.len)) b++; return [a, b]; };
     let i, s, lim, t;
     drag(lot, {
@@ -103,6 +108,11 @@ const cars = {
       end() { els[i].classList.remove('held'); const n = Math.round(t); if (n !== pos[i]) { hist.push([i, pos[i]]); pos[i] = n; api.sfx('place'); } paint(); if (pos[xi] === 4) { won = true; els[xi].style.left = '110%'; api.win(); } },
     });
     const bar = h('div', 'bar'); bar.append(btn('Undo', 'b', () => { const m = !won && hist.pop(); if (m) { pos[m[0]] = m[1]; paint(); } }), btn('Start over', 'b', () => { if (!won) { hist.length = 0; first.forEach((v, k) => pos[k] = v); paint(); } }));
+    api.hint(() => {
+      if (won || lot.querySelector('.held')) return ''; const m = BR.hints.car(p.cars, pos); if (!m) return ''; const [k, to] = m, c = p.cars[k], d = to - pos[k]; lot.querySelector('.cargoal')?.remove();
+      const q = h('div', 'cargoal'); q.style.cssText = `left:${(c.v ? c.x : to) / 6 * 100}%;top:${(c.v ? to : c.y) / 6 * 100}%;width:${(c.v ? 1 : c.len) / 6 * 100}%;height:${(c.v ? c.len : 1) / 6 * 100}%`; lot.append(q); glow(els[k]);
+      return `Slide the ${k === xi ? 'red car' : 'glowing ' + (c.len === 3 ? 'truck' : 'car')} ${c.v ? d > 0 ? 'down' : 'up' : d > 0 ? 'right' : 'left'} ${Math.abs(d)} ${Math.abs(d) === 1 ? 'space' : 'spaces'}.`;
+    });
     const wrap = h('div', 'lotwrap'); wrap.append(lot); el.append(wrap, info, bar); paint();
   },
 };
@@ -113,7 +123,7 @@ const water = {
   icon: ic('<path d="M32 6c10 14 18 22 18 34a18 18 0 0 1-36 0C14 28 22 20 32 6z" fill="#fff"/><path d="M22 40a10 10 0 0 0 9 10" stroke="#56b9ea" stroke-width="5" fill="none" stroke-linecap="round"/>'),
   create: BR.water.create,
   mount(el, p, api) {
-    let k = 0, busy = false, timers = []; const info = h('p', 'info'), box = h('div', 'waterbox'); el.append(info, box);
+    let k = 0, busy = false, peek, timers = []; api.hint(() => busy ? '' : peek()); const info = h('p', 'info'), box = h('div', 'waterbox'); el.append(info, box);
     const later = (f, ms) => timers.push(setTimeout(f, ms));
     const show = () => {
       const { t, path } = p.rounds[k], n = t.length, PX = 72, PY = 92, W = PX * n + 8, TW = 44, TH = 52, cx = (y, i) => W / 2 + (i - y / 2) * PX, ty = y => 26 + y * PY;
@@ -137,6 +147,7 @@ const water = {
         });
         later(done, path.length * 420 + 350);
       };
+      let seen = 0; peek = () => { const last = path.length - 1; seen = seen ? Math.min(last, seen + 1) : Math.max(1, Math.ceil(last / 2)); const way = path.slice(0, seen + 1).map(([y, i]) => y * (y + 1) / 2 + i + 1); glow(path.slice(0, seen + 1).map(q => s.querySelector(`[data-t="${q}"]`))); return seen === last ? `Tank ${way.at(-1)} fills first.` : `The water goes ${way.join(' → ')}. Where next?`; };
       const guess = g => {
         if (busy) return; busy = true; const [y, i] = path[path.length - 1], ok = g.dataset.t === `${y},${i}`;
         g.classList.add(ok ? 'yes' : 'no'); api.sfx(ok ? 'good' : 'bad'); info.textContent = ok ? 'Right! Watch it fill.' : 'Not that one. Watch, then try a new set.';
@@ -155,7 +166,8 @@ const rope = {
   icon: ic('<path d="M32 2v26" stroke="#fff" stroke-width="4"/>' + ball(32, 32, 10, '#ffd21f') + '<path d="M14 46h36l-5 14H19z" fill="#fff"/>'),
   create: BR.rope.create,
   mount(el, L, api) {
-    const R = BR.rope, cv = h('canvas', 'rope'), info = h('p', 'info', 'Swipe a rope to cut it'), c = cv.getContext('2d'); let s = R.start(L), raf, last = 0, acc = 0, tries = 1, trail = null, dead = 0, won = false;
+    const R = BR.rope, cv = h('canvas', 'rope'), info = h('p', 'info', 'Swipe a rope to cut it'), c = cv.getContext('2d'); let s = R.start(L), raf, last = 0, acc = 0, tries = 1, trail = null, dead = 0, won = false, guide = null;
+    api.hint(() => { if (won) return ''; guide = guide || BR.hints.rope(L); if (!guide) return ''; s = R.start(L); dead = 0; trail = null; info.textContent = 'Slow motion'; api.progress(0); return 'Slow motion is on. Cut each rope when its ring closes.'; });
     const reset = () => { if (!won) { s = R.start(L); dead = 0; tries++; info.textContent = `Try ${tries}`; api.progress(0); } };
     const bar = h('div', 'bar'); bar.append(btn('Try again', 'b', reset)); el.append(cv, info, bar);
     const at = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * 360 / r.width, (e.clientY - r.top) * 480 / r.height]; };
@@ -177,13 +189,14 @@ const rope = {
         else { const sag = Math.max(0, r.len - Math.hypot(s.x - r.x, s.y - r.y)); c.quadraticCurveTo((r.x + s.x) / 2, (r.y + s.y) / 2 + sag * 1.5, s.x, s.y); c.stroke(); }
         c.fillStyle = '#16202b'; c.beginPath(); c.arc(r.x, r.y, 8, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(r.x - 2, r.y - 2, 2.5, 0, 7); c.fill();
       }
+      if (guide && s.state === 'play') for (const [k, T] of guide) { const r = s.ropes[k], w = T - s.t; if (r.cut || w > 1) continue; const X = (r.x + s.x) / 2, Y = (r.y + s.y) / 2, hot = w < .07; c.lineWidth = 5; c.strokeStyle = hot ? '#e0242b' : '#16202b'; c.beginPath(); c.arc(X, Y, 13, 0, 7); c.stroke(); c.lineWidth = 4; c.beginPath(); c.arc(X, Y, 13 + Math.max(0, w) * 65, 0, 7); c.stroke(); if (hot) { c.fillStyle = '#e0242b'; c.font = '700 24px sans-serif'; c.textAlign = 'center'; c.fillText('CUT!', X, Y - 24); } }
       const y = won ? by + 12 : s.y, x = won ? bx : s.x, gr = c.createRadialGradient(x - 5, y - 6, 2, x, y, 16); gr.addColorStop(0, '#fff6c2'); gr.addColorStop(.35, '#ffd21f'); gr.addColorStop(1, '#d99a00'); c.fillStyle = gr; c.beginPath(); c.arc(x, y, R.R, 0, 7); c.fill();
       c.fillStyle = '#16202b'; c.beginPath(); c.arc(x - 5, y - 1, 2, 0, 7); c.arc(x + 5, y - 1, 2, 0, 7); c.fill(); c.lineWidth = 2; c.strokeStyle = '#16202b'; c.beginPath(); c.arc(x, y + 3, 4, .2, 2.9); c.stroke();
       c.fillStyle = '#1f4fd8'; c.beginPath(); c.moveTo(bx - 34, by); c.lineTo(bx + 34, by); c.lineTo(bx + 25, by + 40); c.lineTo(bx - 25, by + 40); c.fill(); rr([bx - 37, by - 5, 74, 10], '#4a76f0');
       if (trail && trail.length > 1) { c.strokeStyle = '#fff'; c.lineWidth = 4; c.beginPath(); trail.forEach((p, i) => c[i ? 'lineTo' : 'moveTo'](...p)); c.stroke(); }
     };
     const loop = now => {
-      raf = requestAnimationFrame(loop); acc += Math.min(0.05, (now - (last || now)) / 1000); last = now;
+      raf = requestAnimationFrame(loop); acc += Math.min(0.05, (now - (last || now)) / 1000) * (guide ? .35 : 1); last = now;
       while (acc >= R.DT) { acc -= R.DT; R.step(L, s); }
       if (s.state === 'won' && !won) { won = true; api.win(); }
       if (s.state === 'lost' && !dead) { dead = now; info.textContent = 'Missed it!'; api.sfx('bad'); }
@@ -212,6 +225,7 @@ const words = {
       paint();
     };
     const del = () => { cur.pop(); paint(); };
+    let tip = null; api.hint(() => { if (!tip || found.has(tip.w)) { const w = [p.common, p.all].map(l => l.filter(q => !found.has(q)).sort((a, b) => b.length - a.length)[0]).find(Boolean); if (!w) return ''; tip = { w, n: 2 }; } else tip.n = tip.w.length; cur = []; for (const c of tip.w.slice(0, tip.n)) cur.push(p.letters.findIndex((q, j) => q === c && !cur.includes(j))); paint(); return tip.n === tip.w.length ? `${tip.w.toUpperCase()} is a word. Press Enter!` : `A ${tip.w.length} letter word starts with ${tip.w.slice(0, 2).toUpperCase()}.`; });
     bar.append(btn('Delete', 'b', del), btn('Shuffle', 'b', () => { order.sort(() => Math.random() - .5); paint(); }), btn('Enter', 'b main', enter));
     const key = e => { if (e.ctrlKey || e.metaKey) return; if (e.key === 'Enter') { e.preventDefault(); enter(); } else if (e.key === 'Backspace') del(); else { const i = p.letters.findIndex((c, j) => c === e.key.toLowerCase() && !cur.includes(j)); if (i >= 0) { cur.push(i); paint(); } } };
     addEventListener('keydown', key); el.append(goal, line, msg, rack, bar, list); paint(); api.score(0);
@@ -244,6 +258,7 @@ const guess = {
       paint();
     };
     for (const r of ['qwertyuiop', 'asdfghjkl', '>zxcvbnm<']) { const d = h('div', 'krow'); for (const c of r) { const k = c === '>' ? 'Enter' : c === '<' ? 'Del' : c, b = btn(k.length > 1 ? k : k.toUpperCase(), 'key' + (k.length > 1 ? ' wide' : ''), () => press(k)); keys[c] = b; d.append(b); } kb.append(d); }
+    api.hint(() => { if (over) return ''; const i = [0, 1, 2, 3, 4].find(j => !p.given.includes(j) && !rows.some(r => r[j].classList.contains('m2'))); if (i === undefined) return `The word is ${p.word.toUpperCase()}.`; p.given.push(i); paint(); glow(rows[row][i]); return `Letter ${i + 1} is ${p.word[i].toUpperCase()}.`; });
     const key = e => { if (e.ctrlKey || e.metaKey) return; if (e.key === 'Enter') { e.preventDefault(); press('Enter'); } else if (e.key === 'Backspace') press('Del'); else if (/^[a-z]$/i.test(e.key)) press(e.key.toLowerCase()); };
     addEventListener('keydown', key); el.append(grid, msg, kb); paint(); return () => removeEventListener('keydown', key);
   },
@@ -260,6 +275,7 @@ const cage = {
     const cells = g.map((_, i) => { const b = btn('', 'ccell', () => { sel = i; paint(); }), c = p.cages[p.cageOf[i]], v = h('b'), y = (i / n) | 0, x = i % n, same = (j, ok) => ok && p.cageOf[j] === p.cageOf[i]; b.style.background = col[p.cageOf[i]]; b.style.borderWidth = [same(i - n, y) ? 0 : 2, same(i + 1, x < n - 1) ? 0 : 2, same(i + n, y < n - 1) ? 0 : 2, same(i - 1, x) ? 0 : 2].map(q => q + 'px').join(' '); if (c.cells[0] === i) b.append(h('small', '', c.sum)); b.append(v); b.setAttribute('aria-label', `Row ${y + 1}, column ${x + 1}, cage total ${c.sum}`); return b; });
     const paint = () => { const { bad, done } = BR.cage.check(p, g); cells.forEach((b, i) => { b.querySelector('b').textContent = g[i] || ''; b.classList.toggle('sel', i === sel); b.classList.toggle('bad', bad.has(i) && !!g[i]); }); api.progress(Math.max(0, g.filter(Boolean).length - bad.size) / (n * n)); if (done && !over) { over = true; api.win(); } };
     const set = v => { if (over) return; g[sel] = g[sel] === v ? 0 : v; api.sfx('tick'); paint(); };
+    api.hint(() => { if (over) return ''; const all = g.map((_, i) => i), wrong = all.find(i => g[i] && g[i] !== p.sol[i]), open = i => p.cages[p.cageOf[i]].cells.filter(j => !g[j]).length, i = wrong ?? all.filter(q => !g[q]).sort((a, b) => open(a) - open(b))[0]; if (i === undefined) return ''; sel = i; g[i] = p.sol[i]; paint(); glow(cells[i]); return wrong === undefined ? `This one is ${g[i]}.` : `That was a mistake. It’s ${g[i]}.`; });
     for (let v = 1; v <= n; v++) pad.append(btn(v, 'b num', () => set(v))); pad.append(btn('Erase', 'b', () => set(0)));
     const key = e => { const d = { ArrowUp: -n, ArrowDown: n, ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { sel = (sel + d + n * n) % (n * n); e.preventDefault(); paint(); } else if (+e.key >= 1 && +e.key <= n) set(+e.key); else if (e.key === 'Backspace') set(0); };
     addEventListener('keydown', key); grid.append(...cells); el.append(grid, pad); paint(); return () => removeEventListener('keydown', key);
@@ -277,6 +293,7 @@ const strike = {
     const paint = () => { const l = BR.strike.lines(p, st); rows.forEach((d, i) => d.classList.toggle('ok', l.rows[i])); cols.forEach((d, i) => d.classList.toggle('ok', l.cols[i])); cells.forEach((b, i) => { b.classList.toggle('out', st[i]); b.setAttribute('aria-pressed', st[i]); }); const ok = [...l.rows, ...l.cols].filter(Boolean).length; api.progress(ok / (2 * n)); if (ok === 2 * n && !over) { over = true; api.win(); } };
     for (let y = 0; y < n; y++) { for (let x = 0; x < n; x++) { const i = y * n + x, b = btn(p.g[i], 'scell', () => { if (over) return; st[i] = !st[i]; api.sfx('tick'); paint(); }); cells.push(b); grid.append(b); } rows.push(h('div', 'stot', p.rows[y])); grid.append(rows[y]); }
     for (let x = 0; x < n; x++) { cols.push(h('div', 'stot', p.cols[x])); grid.append(cols[x]); }
+    api.hint(() => { if (over) return ''; const all = st.map((_, i) => i), i = all.find(q => st[q] && p.keep[q]) ?? all.find(q => !st[q] && !p.keep[q]); if (i === undefined) return ''; st[i] = !st[i]; paint(); glow(cells[i]); return st[i] ? `Strike out this ${p.g[i]}.` : `Keep this ${p.g[i]}.`; });
     const bar = h('div', 'bar'); bar.append(btn('Clear', 'b', () => { if (!over) { st.fill(false); paint(); } })); el.append(grid, h('p', 'info', 'A total turns green when its line is right'), bar); paint();
   },
 };
@@ -297,6 +314,7 @@ const memory = {
       }); b.setAttribute('aria-label', `Tile ${i + 1}`); return b; }); grid.append(...t);
       tm = setTimeout(() => { on.forEach(i => t[i].classList.add('lit')); tm = setTimeout(() => { on.forEach(i => t[i].classList.remove('lit')); open = true; info.textContent = `Now tap the ${on.length} tiles`; }, p.show); }, 350);
     };
+    api.hint(() => { if (!open) return ''; open = false; const t = p.rounds[k].on.filter(i => !hit.has(i)).map(i => grid.children[i]); t.forEach(b => b.classList.add('lit')); tm = setTimeout(() => { t.forEach(b => b.classList.remove('lit')); open = true; }, 1500); return 'Look again! These are the ones left.'; });
     round(); return () => clearTimeout(tm);
   },
 };
@@ -309,6 +327,7 @@ const math = {
   mount(el, p, api) {
     let k = 0, tm; const info = h('p', 'info'), q = h('div', 'q'), o = h('div', 'opts'); el.append(info, q, o);
     const show = () => { const c = p.qs[k]; info.textContent = `${k + 1} of ${p.qs.length}`; q.textContent = c.q; o.textContent = ''; o.append(...c.opts.map(v => { const b = btn(v, 'opt', () => { if (v === c.a) { k++; api.sfx('good'); api.progress(k / p.qs.length); if (k === p.qs.length) { [...o.children].forEach(x => x.disabled = true); return api.win(); } show(); } else { b.classList.add('no'); api.sfx('bad'); info.textContent = 'Frozen for two seconds'; [...o.children].forEach(x => x.disabled = true); tm = setTimeout(() => { info.textContent = `${k + 1} of ${p.qs.length}`; [...o.children].forEach(x => x.disabled = x === b); }, 2000); } }); return b; })); };
+    api.hint(() => { const c = p.qs[k], all = [...o.children]; if (!c || all.every(b => b.disabled)) return ''; const left = all.filter(b => +b.textContent !== c.a && !b.classList.contains('no') && b.style.visibility !== 'hidden'); if (!left.length) return `It’s ${c.a}.`; left.slice(0, Math.max(1, left.length - 1)).forEach(b => { b.style.visibility = 'hidden'; }); return left.length > 1 ? 'It’s one of these two.' : `It’s ${c.a}.`; });
     show(); return () => clearTimeout(tm);
   },
 };
@@ -355,6 +374,7 @@ const tiles = {
       if (!d) { info.textContent = 'These can’t be cleared in any order. Tap Undo first.'; return api.sfx('bad'); }
       face = face.map((f, i) => on[i] ? d.face[i] : f); sel = -1; api.sfx('place'); let s = 5; const step = () => { if (dead) return; if (!s) { hold = 0; return paint(); } info.textContent = `Shuffling… ${s--}`; hold = setTimeout(step, 1000); }; step(); draw(); paint();
     });
+    api.hint(() => { if (hold || dead || !on.some(Boolean)) return ''; let q, back = 0; while (!(q = BR.hints.tile(p.links, on, face)) && past.length) { past.pop().forEach(i => { on[i] = true; }); back++; } sel = -1; paint(); if (!q) return ''; glow(q.map(i => el1[i])); return back ? `Dead end, so I put back ${back} ${back === 1 ? 'pair' : 'pairs'}. Take this pair next.` : 'Take this pair next.'; });
     bar.append(undo, mix); el.append(info, board, bar); draw(); paint();
     return () => { dead = true; clearTimeout(hold); };
   },
@@ -414,6 +434,7 @@ const bake = {
       move(e) { if (!from) return; const dx = e.clientX - from.x, dy = e.clientY - from.y, z = board.clientWidth / W * .4; if (Math.max(Math.abs(dx), Math.abs(dy)) < z) return; const i = from.i, x = i % W, y = i / W | 0, hz = Math.abs(dx) > Math.abs(dy), X = x + (hz ? Math.sign(dx) : 0), Y = y + (hz ? 0 : Math.sign(dy)); from = null; if (X < 0 || Y < 0 || X >= W || Y >= H) return; go(i, Y * W + X); },
       end() { from = null; },
     });
+    api.hint(() => { if (busy || over()) return ''; const m = BR.hints.bake(st); if (!m) return ''; glow(m.map(i => els.get(st.g[i].id))); return 'Swap these two.'; });
     el.append(goal, board, msg); sync(); say(); api.score(0); nudge();
     return () => { dead = true; clearTimeout(idle); };
   },
@@ -421,5 +442,5 @@ const bake = {
 
 BR.games = [marble, cars, tiles, bake, water, rope, words, guess, cage, strike, memory, math];
 BR.game = id => BR.games.find(g => g.id === id);
-BR.ui = { h, btn, svg };
+BR.ui = { h, btn, svg, glow };
 })();

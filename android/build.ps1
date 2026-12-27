@@ -7,7 +7,7 @@ $bt = Join-Path $Tools 'sdk\build-tools\34.0.0'; $jar = Join-Path $Tools 'sdk\pl
 function Invoke-Step([string]$exe, [string[]]$a) { & $exe @a; if ($LASTEXITCODE) { throw "$exe failed ($LASTEXITCODE)" } }
 if (Test-Path $out) { Remove-Item -Recurse -Force $out }
 New-Item -ItemType Directory -Force "$out\assets\js", "$out\classes", "$out\dex" | Out-Null
-Copy-Item "$game\index.html", "$game\style.css", "$game\CREDITS.txt" "$out\assets"; Copy-Item "$game\js\*.js" "$out\assets\js"; Copy-Item -Recurse "$game\icons" "$out\assets\icons"
+Copy-Item "$game\index.html", "$game\style.css", "$game\CREDITS.txt" "$out\assets"; Copy-Item "$game\js\*.js" "$out\assets\js"; Copy-Item -Recurse "$game\icons" "$out\assets\icons"; Copy-Item -Recurse "$game\music" "$out\assets\music"
 Invoke-Step "$bt\aapt2.exe" @('compile', '--dir', "$here\res", '-o', "$out\res.zip")
 Invoke-Step "$bt\aapt2.exe" @('link', '-o', "$out\base.apk", '-I', $jar, '--manifest', "$here\AndroidManifest.xml", '-A', "$out\assets", "$out\res.zip")
 Invoke-Step "javac" @('--release', '11', '-classpath', $jar, '-d', "$out\classes", "$here\src\com\studio77\brainrush\MainActivity.java")

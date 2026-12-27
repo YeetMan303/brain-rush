@@ -140,7 +140,7 @@ const driver = (t, pace, rand = Math.random) => {
   };
 };
 BR.stack = {
-  W, H, TOP, ROWS, ROCK, STAR, GOO, PIECES, Tank, readView, driver, PACE, settle,
+  W, H, TOP, ROWS, ROCK, STAR, GOO, PIECES, Tank, readView, driver, choices, PACE, settle,
   create(seed, level) {
     const r = BR.rng(seed), n = Math.min(7, 3 + Math.floor((level + 3) * .13)), stars = n + Math.floor(level / 14);
     const one = () => { for (;;) {

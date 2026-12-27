@@ -1,6 +1,6 @@
 // node tools/test.js : every game at every level must be buildable, solvable, and identical on two phones.
 globalThis.location = globalThis.location || { protocol: 'http:', search: '' }; // net.js reads it
-require('../js/logic.js'); require('../js/banks.js'); require('../js/net.js'); require('../js/stack.js'); require('../js/world.js'); require('../js/logic2.js'); const BR = globalThis.BR, assert = require('assert');
+require('../js/logic.js'); require('../js/banks.js'); require('../js/net.js'); require('../js/stack.js'); require('../js/world.js'); require('../js/logic2.js'); require('../js/hints.js'); const BR = globalThis.BR, assert = require('assert');
 const part = process.argv[2]; // node tools/test.js 1, 2 or 3 runs one section, so they can run side by side
 let n = 0, multi = 0, cages = 0, slow = 0;
 if (!part || part === '1') for (let l = 1; l <= 40; l++) for (let k = 0; k < 6; k++) {
@@ -42,6 +42,14 @@ if (!part || part === '2') for (let l = 1; l <= 40; l++) for (let k = 0; k < 6; 
     if (g === 'hive') { const H = BR.hive, st = H.start(p); let t = 0; while (st.made < st.need && t++ < 600) { const pc = H.piece(st, st.n); if (!H.fits(st, pc)) { assert(H.sweep(st).length); continue; } const s = H.best(st, pc)[0]; assert(s.every(i => !st.g[i])); H.put(st, pc, s); assert(st.g.every((v, i) => (v === 9) === (p.g[i] === 9) && v !== 7 && v !== 8)); } assert(st.made >= st.need, 'hive level not finished'); }
     if (g === 'juice') { const t = p.t.map(q => q.slice()); for (const [a, b] of p.path) assert(BR.juice.pour(t, a, b) > 0); assert(BR.juice.done(t)); }
     if (g === 'laser') { const lit = m => p.stars.filter(i => BR.laser.trace(p, m).hit.has(i)).length; assert(lit(p.sol) === p.stars.length && lit(p.start) < p.stars.length); } } }
+// hints: following them one after another must always finish the level
+if (!part || part === '3') for (let l = 1; l <= 40; l += 3) { const s = l * 613, H = BR.hints;
+  { const p = BR.cars.create(s, l), pos = p.cars.map(c => c.v ? c.y : c.x), x = p.cars.findIndex(c => c.id === 'X'); let k = 0; while (pos[x] !== 4) { const m = H.car(p.cars, pos); assert(m && ++k < 99, 'car hint'); pos[m[0]] = m[1]; } }
+  { const p = BR.juice.create(s, l), t = p.t.map(g => g.slice()), known = new Map(); let k = 0; while (!BR.juice.done(t)) { const m = H.juice(t, known); assert(m && ++k < 300, 'juice hint'); BR.juice.pour(t, ...m); } }
+  { const p = BR.tiles.create(s, l), on = p.pos.map(() => true); while (on.some(Boolean)) { const m = H.tile(p.links, on, p.face); assert(m, 'tile hint'); m.forEach(i => { on[i] = false; }); } }
+  { const p = BR.laser.create(s, l), t = { ...p.start }; let k = 0; while (!p.stars.every(i => BR.laser.trace(p, t).hit.has(i))) { const i = H.laser(p, t); assert(i >= 0 && ++k < 99, 'laser hint'); t[i] = !t[i]; } }
+  { const p = BR.case.create(s, l), f = H.facts(p).sure, a = p.answer; for (const j of [a.room, p.n + a.tool]) assert(f.some(q => q[0] === a.who && q[1] === j), 'case hint'); }
+  assert(H.rope(BR.rope.create(s, l)), 'rope hint'); n++; }
 // Jelly Stack: same tank on both phones, the computer can finish it, and a rival's view survives the trip
 if (!part || part === '3') { const S = BR.stack; let won = 0, runs = 0, chains = 0;
   for (let l = 1; l <= 40; l += 3) for (let k = 0; k < 3; k++) { const seed = l * 77 + k, p = S.create(seed, l); assert.deepEqual(p, S.create(seed, l)); n++;

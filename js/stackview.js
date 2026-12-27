@@ -60,7 +60,7 @@ const drawNext = (cv, t, s) => {
   t.queue.slice(0, 2).forEach((k, i) => { const p = PIECES[k][0], z = i ? s * .72 : s, ox = (w - p.w * z) / 2, oy = (i ? 3.3 * s : .4 * s) + (2 - p.h) * z / 2; p.cells.forEach(q => blob(x, ox + q.x * z, oy + q.y * z, z, q.m, k, now)); const e = p.cells[p.eye]; eyes(x, ox + e.x * z, oy + e.y * z, z, w / 2, ht, now, i + 5, ''); });
 };
 
-/* ---- sound: a small synth, and an original looping tune that speeds up when the tank gets full ---- */
+/* ---- sound: a small synth ---- */
 const note = (ac, f, t, d, type, v, to) => { const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + d); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0008, t + d); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + d + .02); };
 const snd = (n, a = 1) => { const ac = BR.audio?.(); if (!ac) return; const t = ac.currentTime, N = (...p) => note(ac, ...p);
   if (n === 'move') N(420, t, .04, 'triangle', .05); if (n === 'turn') N(380, t, .09, 'triangle', .09, 640);
@@ -68,14 +68,8 @@ const snd = (n, a = 1) => { const ac = BR.audio?.(); if (!ac) return; const t = 
   if (n === 'pop') [0, 4, 7, 12].slice(0, 1 + Math.min(3, a)).forEach((s, i) => N(392 * 2 ** ((s + (a - 1) * 2) / 12), t + i * .055, .16, 'triangle', .15, 560 * 2 ** ((s + (a - 1) * 2) / 12)));
   if (n === 'star') [784, 988, 1319].forEach((f, i) => N(f, t + .05 + i * .07, .2, 'sine', .13)); if (n === 'attack') N(300, t, .28, 'sawtooth', .07, 1300); if (n === 'goo') { N(120, t, .35, 'sawtooth', .1, 55); N(200, t + .05, .25, 'sine', .15, 80); }
   if (n === 'warn') { N(620, t, .09, 'square', .04); N(520, t + .11, .12, 'square', .04); } if (n === 'stage') [523, 659, 784, 1047].forEach((f, i) => N(f, t + i * .08, .2, 'triangle', .14)); };
-const BASS = [0, 0, 7, 0, 3, 3, 10, 3, 5, 5, 12, 5, -2, -2, 5, 7], LEAD = [12, null, 15, 17, null, 19, null, 15, 22, null, 19, 17, 15, null, 14, null, 17, null, 20, 24, null, 22, 20, null, 19, null, 17, 14, null, 17, 19, null];
-const music = () => {
-  let i = 0, at = 0, heat = 0; const iv = setInterval(() => {
-    const ac = !document.hidden && BR.audio?.(); if (!ac) return; if (at < ac.currentTime) at = ac.currentTime + .05;
-    while (at < ac.currentTime + .25) { const f = n => 110 * 2 ** (n / 12), st = 60 / (112 + heat * 34) / 2, b = BASS[(i >> 2) % 16]; if (i % 2 === 0) note(ac, f(b), at, st * 1.5, 'triangle', .085); const l = LEAD[i % 32]; if (l !== null && (i >> 5) % 4 !== 3) note(ac, f(l + 12), at, st * 1.2, 'square', .016); if (i % 4 === 0) note(ac, 130, at, .09, 'sine', .12, 45); if (i % 4 === 2) note(ac, 6200, at, .025, 'square', .009); i++; at += st; }
-  }, 60);
-  return { heat: v => { heat = v; }, stop: () => clearInterval(iv) };
-};
+// The background songs speed up a little as the tank gets full.
+const music = () => { let was = 1; const set = v => { v = Math.round(v * 20) / 20; if (v !== was) BR.music?.rate(was = v); }; return { heat: v => set(1 + v * .15), stop: () => set(1) }; };
 
 /* ---- controls ---- */
 const IC = { left: 'M15 4 7 12l8 8', right: 'm9 4 8 8-8 8', turn: 'M19 12a7 7 0 1 1-2.2-5.100M17 2v5h-5', drop: 'M12 3v11m-6-5 6 6 6-6M5 20h14' }, SAY = { left: 'Left', right: 'Right', turn: 'Turn', drop: 'Drop' };
@@ -119,7 +113,9 @@ const jelly = {
       if (e === 'won' || e === 'out') { over = true; push(); tune.stop(); e === 'won' ? api.win() : api.fail('Stacked over the top'); }
     } });
     const push = () => { lastSent = performance.now(); link?.send({ v: me.t.view(), a: sent }); }, tune = music();
-    const act = a => { if (!over) me.act(a); };
+    const act = a => { if (!over) { hold = 0; me.act(a); } }; let aim = null, hold = 0; // a hint stops the clock on the falling piece until you touch it
+    api.hint(() => { const t = me.t, c = t.cur; if (over || !c || t.phase !== 'play') return ''; const b = S.choices(t)[0]; if (!b) return ''; aim = { n: t.n, r: b.r, x: b.x }; hold = performance.now() + 5000; const same = r => JSON.stringify(PIECES[c.k][r].cells) === JSON.stringify(PIECES[c.k][b.r].cells); let k = 0; while (k < 3 && !same((c.r + k) % 4)) k++; return `${k ? `Turn it ${k === 1 ? 'once' : k + ' times'}, then drop` : 'Drop'} it on the white outline.`; });
+    const drawAim = () => { const t = me.t, c = t.cur; if (!aim || !c || aim.n !== t.n) return; const q = PIECES[c.k][aim.r], x = me.v.x, s = me.v.s; let y = Math.max(0, TOP - q.h); if (t.hits(c.k, aim.r, aim.x, y)) return; while (!t.hits(c.k, aim.r, aim.x, y + 1)) y++; x.save(); x.lineWidth = Math.max(2.5, s * .13); x.strokeStyle = '#fff'; x.fillStyle = `rgba(255,255,255,${.28 + .12 * Math.sin(performance.now() / 160)})`; for (const e of q.cells) { x.beginPath(); x.roundRect((aim.x + e.x) * s + 2, (y + e.y - TOP) * s + 2, s - 4, s - 4, s * .22); x.fill(); x.stroke(); } x.restore(); };
     side.append(h('b', 'jlab', 'Next'), nx, score, foes); wrap.append(me.box, side); el.append(wrap, pad(act, ['left', 'turn', 'drop', 'right'])); swipe(me.box, me.v, act);
     const fit = () => { const n = link ? link.rivals().length : 0, vw = el.clientWidth, wide = vw >= 600, av = tall() - 100 - 74 - (link ? 48 : 0); let sw = wide ? 120 : Math.max(78, Math.min(104, vw * .27)), s; if (wide && n === 1) s = Math.floor(Math.min((vw - 120 - 34) / 16, (av - 26) / H)); else s = Math.floor(Math.min((vw - sw - 14) / W, av / H)); s = Math.max(13, Math.min(38, s)); me.v.size(s); wrap.classList.toggle('wide', wide && n === 1); me.foe = wide && n === 1 ? s : n > 1 ? Math.floor((sw - 6) / 2 / W) : Math.floor(sw / W); me.nx = Math.min(24, sw / 4.4); }; fit();
     const key = e => { const a = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'turn', ArrowDown: 'soft', ' ': 'drop', a: 'left', d: 'right', w: 'turn', s: 'soft' }[e.key]; if (!a || e.ctrlKey || e.metaKey) return; e.preventDefault(); if (e.repeat && (a === 'drop' || a === 'turn')) return; act(a); }; addEventListener('keydown', key); addEventListener('resize', fit);
@@ -131,8 +127,8 @@ const jelly = {
       }
     };
     const stop = loop((ms, draw) => {
-      if (!over) run(me.t, ms); const now = performance.now(); if (link && now - lastRead > 90) { lastRead = now; readFoes(); } if (link && !over && now - lastSent > 120) push(); if (!draw) return;
-      me.v.draw(me.t, ms, true, me.t.phase === 'out' ? 'Splat!' : me.t.phase === 'won' ? 'Done!' : ''); me.meter(); tune.heat(me.full()); drawNext(nx, me.t, me.nx); starline(score, me.t.stars, me.t.total); for (const f of views.values()) if (f.t) { f.v.draw(f.t, ms, false, f.out ? 'Splat!' : ''); starline(f.st, f.t.stars, f.t.total); }
+      if (!over && performance.now() > hold) run(me.t, ms); const now = performance.now(); if (link && now - lastRead > 90) { lastRead = now; readFoes(); } if (link && !over && now - lastSent > 120) push(); if (!draw) return;
+      me.v.draw(me.t, ms, true, me.t.phase === 'out' ? 'Splat!' : me.t.phase === 'won' ? 'Done!' : ''); drawAim(); me.meter(); tune.heat(me.full()); drawNext(nx, me.t, me.nx); starline(score, me.t.stars, me.t.total); for (const f of views.values()) if (f.t) { f.v.draw(f.t, ms, false, f.out ? 'Splat!' : ''); starline(f.st, f.t.stars, f.t.total); }
     });
     return () => { over = true; stop(); tune.stop(); removeEventListener('keydown', key); removeEventListener('resize', fit); document.querySelectorAll('.jglob').forEach(g => g.remove()); };
   },
