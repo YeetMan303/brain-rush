@@ -1,5 +1,5 @@
 # Brain Rush
-Phone puzzle game: twenty games, 40 levels each (70 in Juice Sort), versus computer, same phone, and online rooms (up to 6).
+Phone puzzle game: twenty games, 40 levels each (180 in Juice Sort), versus computer, same phone, and online rooms (up to 6).
 
 - `Play on phones.bat` starts the game and room server on port 7780. Phones on the same Wi-Fi open the address it prints.
 - `js/logic.js` puzzle rules, `js/games.js` `js/games2.js` and `js/stackview.js` the game screens, `js/app.js` menus and matches, `js/net.js` rooms and the computer player.
