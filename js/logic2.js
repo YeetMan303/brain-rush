@@ -127,14 +127,24 @@ BR.juice = {
   solve(start, cap = 40000) {
     const seen = new Set(); let steps = 0; const J = BR.juice, path = [], one = g => g.every(c => c === g[0]);
     const go = t => {
-      if (J.done(t)) return true; if (++steps > cap) return false; const k = t.map(g => g.join('')).sort().join('|'); if (seen.has(k)) return false; seen.add(k); let empty = false;
+      if (J.done(t)) return true; if (++steps > cap) return false; const k = t.map(g => g.join('.')).sort().join('|'); if (seen.has(k)) return false; seen.add(k); let empty = false;
       const mv = []; for (let a = 0; a < t.length; a++) { if (!t[a].length || (t[a].length === 4 && one(t[a]))) continue; empty = false; for (let b = 0; b < t.length; b++) { const n = J.can(t, a, b); if (!n) continue; if (!t[b].length) { if (empty || one(t[a])) continue; empty = true; } mv.push([a, b, (t[b].length ? 2 : 0) + (n === t[a].length ? 1 : 0)]); } }
       for (const [a, b] of mv.sort((x, y) => y[2] - x[2])) { const u = t.map(g => g.slice()); J.pour(u, a, b); path.push([a, b]); if (go(u)) return true; path.pop(); } return false;
     };
     return go(start) ? path : null;
   },
+  // How often careless pouring still wins: lower means a harder deal.
+  luck(start, r, tries = 60) {
+    let won = 0; const J = BR.juice, one = g => g.every(c => c === g[0]); for (let k = 0; k < tries; k++) { const t = start.map(g => g.slice()); for (let s = 0; s < 120; s++) { const mv = []; t.forEach((g, a) => { if (!g.length || (g.length === 4 && one(g))) return; t.forEach((h, b) => { if (J.can(t, a, b) && !(one(g) && !h.length)) mv.push([a, b]); }); }); if (!mv.length) break; const join = mv.filter(m => t[m[1]].length); J.pour(t, ...r.pick(join.length ? join : mv)); } if (J.done(t)) won++; } return won;
+  },
   create(seed, level) {
-    const r = BR.rng(seed), n = clamp(3 + Math.floor(level / 5), 3, 10);
+    if (level > 40) { // more colors than before, and the meanest of several deals: more deals to choose from as levels go up
+      let best = null, top = 1e9; for (let k = 0; k < 2 + Math.floor((level - 41) / 2); k++) { const p = BR.juice.deal(seed + k * 7919 >>> 0, level < 48 ? 11 : 12), v = BR.juice.luck(p.t, BR.rng(seed + k)); if (v < top) { top = v; best = p; } } return best;
+    }
+    return BR.juice.deal(seed, clamp(3 + Math.floor(level / 5), 3, 10));
+  },
+  deal(seed, n) {
+    const r = BR.rng(seed);
     for (;;) { const all = r.shuffle(Array.from({ length: n * 4 }, (_, i) => i % n)), t = Array.from({ length: n }, (_, i) => all.slice(i * 4, i * 4 + 4)); if (t.some(g => g.every(c => c === g[0]))) continue; t.push([], []); const path = BR.juice.solve(t); if (path) return { n, t, path }; }
   },
 };

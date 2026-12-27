@@ -145,9 +145,9 @@ const globe = {
 };
 
 /* ---------- Juice Sort ---------- */
-const JC = [['#e0242b', '#ff7d7d'], ['#ffd21f', '#fff0a0'], ['#1fa04b', '#7ee09a'], ['#2563f0', '#8fb5ff'], ['#ff8a1f', '#ffc78c'], ['#8b46d6', '#cfa6ff'], ['#ff8fc0', '#ffd3e6'], ['#12b8c4', '#a0f2f7'], ['#7a4a2a', '#c99870'], ['#f3f3ee', '#ffffff']];
+const JC = [['#e0242b', '#ff7d7d'], ['#ffd21f', '#fff0a0'], ['#1fa04b', '#7ee09a'], ['#2563f0', '#8fb5ff'], ['#ff8a1f', '#ffc78c'], ['#8b46d6', '#cfa6ff'], ['#ff8fc0', '#ffd3e6'], ['#12b8c4', '#a0f2f7'], ['#7a4a2a', '#c99870'], ['#f3f3ee', '#ffffff'], ['#23262e', '#737a8c'], ['#a9ee3f', '#e0ffab']];
 const juice = {
-  id: 'juice', name: 'Juice Sort', tag: 'One flavor per glass', color: '#c21f78', par: l => 20 + l * 4,
+  id: 'juice', levels: 60, name: 'Juice Sort', tag: 'One flavor per glass', color: '#c21f78', par: l => 20 + l * 4,
   how: 'Tap a glass, then tap where to pour. Juice only pours onto the same color or into an empty glass. Fill every glass with just one color.',
   icon: ic('<path d="M8 12h20l-3 44H11z" fill="#fff5"/><path d="M9 24h18l-1 12H10z" fill="#ffd21f"/><path d="M10 36h16l-1 19H11z" fill="#ff8a1f"/><path d="M36 12h20l-3 44H39z" fill="#fff5"/><path d="M37 20h18l-2 35H39z" fill="#7ee09a"/><path d="M8 12h20l-3 44H11zM36 12h20l-3 44H39z" fill="none" stroke="#fff" stroke-width="3.500" stroke-linejoin="round"/><path d="m46 26 8-22" stroke="#fff" stroke-width="4" stroke-linecap="round"/>'),
   create: BR.juice.create,

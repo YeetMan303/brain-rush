@@ -50,6 +50,8 @@ if (!part || part === '3') for (let l = 1; l <= 40; l += 3) { const s = l * 613,
   { const p = BR.laser.create(s, l), t = { ...p.start }; let k = 0; while (!p.stars.every(i => BR.laser.trace(p, t).hit.has(i))) { const i = H.laser(p, t); assert(i >= 0 && ++k < 99, 'laser hint'); t[i] = !t[i]; } }
   { const p = BR.case.create(s, l), f = H.facts(p).sure, a = p.answer; for (const j of [a.room, p.n + a.tool]) assert(f.some(q => q[0] === a.who && q[1] === j), 'case hint'); }
   assert(H.rope(BR.rope.create(s, l)), 'rope hint'); n++; }
+// Juice Sort goes on to level 60: every deal can be finished, by its own answer and by hints
+if (!part || part === '3') for (let l = 41; l <= 60; l++) for (let k = 0; k < 4; k++) { const s = l * 887 + k * 31, J = BR.juice, p = J.create(s, l), t = p.t.map(g => g.slice()), u = p.t.map(g => g.slice()), known = new Map(); n++; if (!k) assert.deepEqual(p, J.create(s, l)); assert(p.n === (l < 48 ? 11 : 12) && p.t.length === p.n + 2); for (let c = 0; c < p.n; c++) assert(p.t.flat().filter(q => q === c).length === 4); for (const [a, b] of p.path) assert(J.pour(t, a, b) > 0); assert(J.done(t)); let q = 0; while (!J.done(u)) { const m = BR.hints.juice(u, known); assert(m && ++q < 300, 'juice hint'); J.pour(u, ...m); } }
 // Jelly Stack: same tank on both phones, the computer can finish it, and a rival's view survives the trip
 if (!part || part === '3') { const S = BR.stack; let won = 0, runs = 0, chains = 0;
   for (let l = 1; l <= 40; l += 3) for (let k = 0; k < 3; k++) { const seed = l * 77 + k, p = S.create(seed, l); assert.deepEqual(p, S.create(seed, l)); n++;

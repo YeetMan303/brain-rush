@@ -1,5 +1,5 @@
 (() => {
-const BR = globalThis.BR, { h, btn, svg } = BR.ui, app = document.getElementById('app'), LEVELS = 40;
+const BR = globalThis.BR, { h, btn, svg } = BR.ui, app = document.getElementById('app'), LEVELS = 40, many = g => g.levels || LEVELS; // a game can have more levels than the rest
 let saved = {}; try { saved = JSON.parse(localStorage.getItem('brainrush') || '{}') || {}; } catch {}
 const S = { stars: {}, name: '', sound: true, ...saved }, save = () => { try { localStorage.setItem('brainrush', JSON.stringify(S)); } catch {} };
 const seedOf = s => { let x = 2166136261; for (const c of s) x = Math.imul(x ^ c.charCodeAt(0), 16777619); return x >>> 0; };
@@ -59,7 +59,7 @@ function home() {
   const vs = h('section', 'vs'); vs.append(h('h2', '', 'Race someone'));
   const row = h('div', 'vsrow'); row.append(...[['Play online', 'Phone against phone', 'online'], ['Same phone', 'Take turns, best time wins', 'pass'], ['Versus computer', 'Three skill levels', 'bot']].map(([a, b, m]) => { const x = btn('', 'mode ' + m, () => m === 'online' ? online() : setup(m)); x.append(h('b', '', a), h('span', '', b)); return x; })); vs.append(row); el.append(vs);
   const gs = h('section', 'games'), t = h('div', 'ghead'), sc = h('span', 'total', `${total()}`); sc.prepend(svg(star(true))); t.append(h('h2', '', 'Play the levels'), sc);
-  const grid = h('div', 'ggames'); BR.games.forEach(g => { const b = btn('', 'game', () => levels(g)), st = S.stars[g.id] || {}, i = h('div', 'gicon'); b.style.setProperty('--g', g.color); i.innerHTML = g.icon; const w = h('div'); w.append(h('b', '', g.name), h('span', '', g.tag), h('em', '', `Level ${Math.min(LEVELS, Object.keys(st).length + 1)}`)); b.append(i, w); grid.append(b); });
+  const grid = h('div', 'ggames'); BR.games.forEach(g => { const b = btn('', 'game', () => levels(g)), st = S.stars[g.id] || {}, i = h('div', 'gicon'); b.style.setProperty('--g', g.color); i.innerHTML = g.icon; const w = h('div'); w.append(h('b', '', g.name), h('span', '', g.tag), h('em', '', `Level ${Math.min(many(g), Object.keys(st).length + 1)}`)); b.append(i, w); grid.append(b); });
   const snd = btn(`Sound: ${S.sound ? 'on' : 'off'}`, 'b', () => { S.sound = !S.sound; save(); snd.textContent = `Sound: ${S.sound ? 'on' : 'off'}`; sfx('good'); });
   const mus = btn(`Music: ${S.music ? 'on' : 'off'}`, 'b', () => { S.music = !S.music; save(); mus.textContent = `Music: ${S.music ? 'on' : 'off'}`; playMusic(); }), both = h('div', 'bar'); both.append(mus, snd);
   gs.append(t, grid, both); el.append(gs);
@@ -68,7 +68,7 @@ function home() {
 /* solo levels */
 function levels(g) {
   const el = screen('levels'), st = S.stars[g.id] || {}, next = Object.keys(st).length + 1; el.style.setProperty('--g', g.color);
-  const grid = h('div', 'lgrid'); for (let l = 1; l <= LEVELS; l++) { const b = btn('', 'lv' + (l === next ? ' next' : ''), () => solo(g, l)); b.disabled = l > next; b.append(h('b', '', l), stars(st[l] || 0)); b.setAttribute('aria-label', `Level ${l}`); grid.append(b); }
+  const grid = h('div', 'lgrid'); for (let l = 1; l <= many(g); l++) { const b = btn('', 'lv' + (l === next ? ' next' : ''), () => solo(g, l)); b.disabled = l > next; b.append(h('b', '', l), stars(st[l] || 0)); b.setAttribute('aria-label', `Level ${l}`); grid.append(b); }
   el.append(head(g.name, home), h('p', 'how', g.how), grid); el.querySelector('.next')?.scrollIntoView({ block: 'center' });
 }
 function solo(g, l, tryNo = 0) {
@@ -79,7 +79,7 @@ function solo(g, l, tryNo = 0) {
     const target = x.puzzle.target, ok = g.timed ? x.s >= target : x.ok, par = g.par(l) * 1000, got = !ok ? 0 : g.timed ? (x.s >= target * 1.6 ? 3 : x.s >= target * 1.25 ? 2 : 1) : x.t <= par ? 3 : x.t <= par * 2 ? 2 : 1;
     if (ok) { const st = S.stars[g.id] = S.stars[g.id] || {}; st[l] = Math.max(st[l] || 0, got); save(); }
     setTimeout(() => { if (app.className.split(' ')[0] !== 'play' || !el.contains(top)) return; sfx(ok ? 'win' : 'lose'); if (ok) confetti();
-      const more = ok && l < LEVELS, kids = [h('h2', '', ok ? 'Solved!' : x.why || 'So close'), stars(got), h('p', '', g.timed ? `${x.s} points. The goal was ${target}.` : ok ? `Your time: ${clock(x.t)}. Three stars: under ${clock(par)}.` : 'Have another go.')];
+      const more = ok && l < many(g), kids = [h('h2', '', ok ? 'Solved!' : x.why || 'So close'), stars(got), h('p', '', g.timed ? `${x.s} points. The goal was ${target}.` : ok ? `Your time: ${clock(x.t)}. Three stars: under ${clock(par)}.` : 'Have another go.')];
       if (x.puzzle.common) { const miss = x.puzzle.common.filter(w => ![...document.querySelectorAll('.wlist span')].some(s => s.textContent === w)).sort((a, b) => b.length - a.length).slice(0, 8); if (miss.length) kids.push(h('p', 'small', 'You could also have made: ' + miss.join(', '))); }
       kids.push(more ? btn('Next level', 'b main', () => solo(g, l + 1)) : btn(ok ? 'All levels' : 'Try again', 'b main', () => ok ? levels(g) : solo(g, l)), btn(ok ? 'Play it again' : 'All levels', 'b', () => ok ? solo(g, l) : levels(g))); sheet(...kids); }, ok ? 900 : 500);
   } });
