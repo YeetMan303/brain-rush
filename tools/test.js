@@ -1,6 +1,6 @@
 // node tools/test.js : every game at every level must be buildable, solvable, and identical on two phones.
 globalThis.location = globalThis.location || { protocol: 'http:', search: '' }; // net.js reads it
-require('../js/logic.js'); require('../js/banks.js'); require('../js/net.js'); require('../js/stack.js'); require('../js/world.js'); require('../js/logic2.js'); require('../js/hints.js'); const BR = globalThis.BR, assert = require('assert');
+require('../js/logic.js'); require('../js/banks.js'); require('../js/net.js'); require('../js/stack.js'); require('../js/world.js'); require('../js/logic2.js'); require('../js/juice.js'); require('../js/hints.js'); const BR = globalThis.BR, assert = require('assert');
 const part = process.argv[2]; // node tools/test.js 1, 2 or 3 runs one section, so they can run side by side
 let n = 0, multi = 0, cages = 0, slow = 0;
 if (!part || part === '1') for (let l = 1; l <= 40; l++) for (let k = 0; k < 6; k++) {
@@ -52,6 +52,14 @@ if (!part || part === '3') for (let l = 1; l <= 40; l += 3) { const s = l * 613,
   assert(H.rope(BR.rope.create(s, l)), 'rope hint'); n++; }
 // Juice Sort goes on to level 60: every deal can be finished, by its own answer and by hints
 if (!part || part === '3') for (let l = 41; l <= 60; l++) for (let k = 0; k < 4; k++) { const s = l * 887 + k * 31, J = BR.juice, p = J.create(s, l), t = p.t.map(g => g.slice()), u = p.t.map(g => g.slice()), known = new Map(); n++; if (!k) assert.deepEqual(p, J.create(s, l)); assert(p.n === (l < 48 ? 11 : 12) && p.t.length === p.n + 2); for (let c = 0; c < p.n; c++) assert(p.t.flat().filter(q => q === c).length === 4); for (const [a, b] of p.path) assert(J.pour(t, a, b) > 0); assert(J.done(t)); let q = 0; while (!J.done(u)) { const m = BR.hints.juice(u, known); assert(m && ++q < 300, 'juice hint'); J.pour(u, ...m); } }
+// Juice Sort past level 60 is a fixed list: right number of sips, no two alike, finishable by its own answer, by hints, and by hints after wandering off
+if (!part || part === '3') { const J = BR.juice, seen = new Set(); let worst = 0;
+  for (let l = 61; l <= J.levels; l++) { const p = J.create(1, l), cap = p.cap, copy = () => p.t.map(g => g.slice()), r = BR.rng(l); n++; assert.deepEqual(p, J.create(2, l)); assert(p.t.length === p.n + 2 && p.t.every(g => !g.length || g.length === cap)); for (let c = 0; c < p.n; c++) assert.equal(p.t.flat().filter(q => q === c).length, cap);
+    const names = [], same = p.t.flat().map(c => (names.includes(c) || names.push(c), names.indexOf(c))).join(); assert(!seen.has(same)); seen.add(same);
+    const t = copy(); for (const [a, b] of J.way(t, cap)) assert(J.pour(t, a, b, cap) > 0); assert(J.done(t, cap), 'juice level ' + l);
+    for (let k = 0; k < 6; k++) { let u = copy(), q = 0, past = []; const known = new Map(); for (let s = 0; s < k * 6; s++) { const m = []; u.forEach((_, a) => u.forEach((_, b) => { if (J.can(u, a, b, cap)) m.push([a, b]); })); if (!m.length) break; past.push(u.map(g => g.slice())); J.pour(u, ...r.pick(m), cap); }
+      while (!J.done(u, cap)) { const t0 = performance.now(), m = BR.hints.juice(u, known, cap); worst = Math.max(worst, performance.now() - t0); if (!m) { assert(past.length, 'juice hint stuck'); u = past.pop(); continue; } assert(++q < 400, 'juice hint'); assert(J.pour(u, ...m, cap) > 0); } } }
+  console.log(`Juice Sort 61 to ${J.levels}: slowest single hint ${worst.toFixed(0)} ms.`); }
 // Jelly Stack: same tank on both phones, the computer can finish it, and a rival's view survives the trip
 if (!part || part === '3') { const S = BR.stack; let won = 0, runs = 0, chains = 0;
   for (let l = 1; l <= 40; l += 3) for (let k = 0; k < 3; k++) { const seed = l * 77 + k, p = S.create(seed, l); assert.deepEqual(p, S.create(seed, l)); n++;

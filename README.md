@@ -1,9 +1,10 @@
 # Brain Rush
-Phone puzzle game: twenty games, 40 levels each (60 in Juice Sort), versus computer, same phone, and online rooms (up to 6).
+Phone puzzle game: twenty games, 40 levels each (70 in Juice Sort), versus computer, same phone, and online rooms (up to 6).
 
 - `Play on phones.bat` starts the game and room server on port 7780. Phones on the same Wi-Fi open the address it prints.
 - `js/logic.js` puzzle rules, `js/games.js` `js/games2.js` and `js/stackview.js` the game screens, `js/app.js` menus and matches, `js/net.js` rooms and the computer player.
 - `js/stack.js` Jelly Stack rules and its computer rival, `js/logic2.js` rules for the logic, detective, crowd, globe, juice and laser games.
+- `js/juice.js` holds Juice Sort from level 61 on, one level a line, and the solver its hints use. Level 60 and below are still dealt by `js/logic2.js`.
 - `js/world.js` holds the Globe Chase facts, one country a line. The last part of a line is its 2026 clue; update those each year.
 - `js/hints.js` works out the next step for the Hint button (solo levels; a hint adds 10 seconds, or takes 5 from timed games).
 - `music/` holds the two background songs, played in turn; the list is `SONGS` in `js/app.js`.

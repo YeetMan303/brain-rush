@@ -121,9 +121,9 @@ BR.globe = {
 /* ---------- Juice Sort: pour until every glass is one color ---------- */
 BR.juice = {
   SIZE: 4,
-  can(t, a, b) { if (a === b || !t[a].length || t[b].length >= 4) return 0; const c = t[a].at(-1); if (t[b].length && t[b].at(-1) !== c) return 0; let n = 0; while (n < t[a].length && t[a].at(-1 - n) === c) n++; return Math.min(n, 4 - t[b].length); },
-  done: t => t.every(g => !g.length || (g.length === 4 && g.every(c => c === g[0]))),
-  pour(t, a, b) { const n = BR.juice.can(t, a, b); for (let i = 0; i < n; i++) t[b].push(t[a].pop()); return n; },
+  can(t, a, b, cap = 4) { if (a === b || !t[a].length || t[b].length >= cap) return 0; const c = t[a].at(-1); if (t[b].length && t[b].at(-1) !== c) return 0; let n = 0; while (n < t[a].length && t[a].at(-1 - n) === c) n++; return Math.min(n, cap - t[b].length); },
+  done: (t, cap = 4) => t.every(g => !g.length || (g.length === cap && g.every(c => c === g[0]))),
+  pour(t, a, b, cap = 4) { const n = BR.juice.can(t, a, b, cap); for (let i = 0; i < n; i++) t[b].push(t[a].pop()); return n; },
   solve(start, cap = 40000) {
     const seen = new Set(); let steps = 0; const J = BR.juice, path = [], one = g => g.every(c => c === g[0]);
     const go = t => {
